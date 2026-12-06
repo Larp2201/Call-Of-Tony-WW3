@@ -1,21 +1,21 @@
 // ================= MISSION 1: BORDER WATCH =================
 // Night, near the Oder. The road runs north (-Z) from the truck (z 0) to the checkpoint (z -60),
 // the watchtower (-18, -80), the sandbag line (z -100) and the bridge into Germany (z -118..-140).
-const M1 = { truck: [2.5, 0, 2], checkpoint: [0, 0, -60], tower: [-18, 6, -80], line: [0, 0, -99], bridgeZ0: -118, bridgeZ1: -140 };
+const M1 = { farm: [21.6, 0, -20], truck: [2.5, 0, 42], checkpoint: [0, 0, -60], tower: [-18, 6, -80], line: [0, 0, -99], bridgeZ0: -118, bridgeZ1: -140 };
 
 function buildM1() {
   const W = World;
   // ground on our side and the German side; river between
-  W.ground(-120, M1.bridgeZ0, 120, 60, TILE.grass, 0, 5, [0.85, 0.9, 0.85]);
+  W.ground(-120, M1.bridgeZ0, 120, 90, TILE.grass, 0, 5, [0.85, 0.9, 0.85]);
   W.ground(-120, -260, 120, M1.bridgeZ1, TILE.grass, 0, 5, [0.8, 0.85, 0.8]);
   W.box(-120, -3, M1.bridgeZ1, 120, -1.6, M1.bridgeZ0, TILE.mud, { scale: 3 }); // riverbed
   W.deco(-120, -0.9, M1.bridgeZ1, 120, -0.85, M1.bridgeZ0, TILE.water, { scale: 3, faces: { py: 1 }, col: [0.7, 0.8, 0.9] });
   W.box(-120, -1.6, M1.bridgeZ0 - 0.5, 120, 0, M1.bridgeZ0, TILE.mud, { scale: 2 }); W.box(-120, -1.6, M1.bridgeZ1, 120, 0, M1.bridgeZ1 + 0.5, TILE.mud, { scale: 2 });
   W.wall(-120, 0, M1.bridgeZ0 - 0.6, -4.2, 3, M1.bridgeZ0 - 0.4); W.wall(4.2, 0, M1.bridgeZ0 - 0.6, 120, 3, M1.bridgeZ0 - 0.4); // keep Tony out of the river
   // road
-  W.deco(-3.2, 0.01, M1.bridgeZ0, 3.2, 0.03, 30, TILE.asphalt, { scale: 4, faces: { py: 1 } });
-  W.deco(-0.08, 0.035, M1.bridgeZ0, 0.08, 0.04, 30, TILE.plain, { scale: 4, faces: { py: 1 }, col: [0.7, 0.68, 0.55] });
-  W.deco(-3.2, 0.01, -260, 3.2, 0.03, M1.bridgeZ1, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  W.deco(-3.2, 0.05, M1.bridgeZ0, 3.2, 0.07, 75, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  W.deco(-0.08, 0.075, M1.bridgeZ0, 0.08, 0.085, 75, TILE.plain, { scale: 4, faces: { py: 1 }, col: [0.7, 0.68, 0.55] });
+  W.deco(-3.2, 0.05, -260, 3.2, 0.07, M1.bridgeZ1, TILE.asphalt, { scale: 4, faces: { py: 1 } });
   // bridge
   W.box(-4, -0.6, M1.bridgeZ1 - 0.5, 4, 0.02, M1.bridgeZ0 + 0.5, TILE.concrete, { scale: 3 });
   W.box(-4.2, 0, M1.bridgeZ1, -3.9, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 }); W.box(3.9, 0, M1.bridgeZ1, 4.2, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 });
@@ -52,8 +52,9 @@ function buildM1() {
   for (let i = 0; i < 10; i++) W.deco(-30 + i * 6, 0.2, -200 - (i % 3) * 6, -28.5 + i * 6, 1.6, -197 - (i % 3) * 6, TILE.greycamo);
   // ---- forest on both sides of the road ----
   const r = B.rng(1337);
-  for (let i = 0; i < 260; i++) {
-    const x = (r() < 0.5 ? -1 : 1) * (9 + r() * 70), z = 40 - r() * 155;
+  for (let i = 0; i < 320; i++) {
+    const x = (r() < 0.5 ? -1 : 1) * (9 + r() * 70), z = 75 - r() * 190;
+    if (x > 12 && x < 40 && z > -34 && z < -6) continue; // farm clearing
     if (Math.abs(x - M1.tower[0]) < 7 && Math.abs(z - M1.tower[2]) < 12) continue;
     if (x > 4 && x < 14 && z > -70 && z < -52) continue;
     if (Math.abs(z - lz) < 6 && Math.abs(x) < 16) continue;
@@ -63,9 +64,35 @@ function buildM1() {
   }
   for (let i = 0; i < 120; i++) { const x = (r() < 0.5 ? -1 : 1) * (12 + r() * 80), z = -150 - r() * 100; if (Math.abs(x) < 48 && z > -225) continue; World.tree(x, z, 7 + r() * 8); }
   // ground scatter: bushes
-  for (let i = 0; i < 80; i++) { const x = (r() < 0.5 ? -1 : 1) * (5 + r() * 50), z = 30 - r() * 145; if (z < M1.bridgeZ0 + 2) continue; W.deco(x - 0.6, 0, z - 0.6, x + 0.6, 0.7 + r() * 0.5, z + 0.6, TILE.leaves, { col: [0.6, 0.7, 0.55] }); }
+  for (let i = 0; i < 80; i++) { const x = (r() < 0.5 ? -1 : 1) * (5 + r() * 50), z = 70 - r() * 185; if (x > 12 && x < 40 && z > -34 && z < -6) continue; if (z < M1.bridgeZ0 + 2) continue; W.deco(x - 0.6, 0, z - 0.6, x + 0.6, 0.7 + r() * 0.5, z + 0.6, TILE.leaves, { col: [0.6, 0.7, 0.55] }); }
   // invisible edges of the playable area
-  W.wall(-60, 0, -125, -59, 20, 40); W.wall(59, 0, -125, 60, 20, 40); W.wall(-60, 0, 30, 60, 20, 31);
+  W.wall(-60, 0, -125, -59, 20, 80); W.wall(59, 0, -125, 60, 20, 80); W.wall(-60, 0, 70, 60, 20, 71);
+  buildFarm();
+}
+
+// the Kamiński farm, east of the road
+function buildFarm() {
+  const W = World, x0 = 22, x1 = 30, z0 = -24, z1 = -16;
+  W.deco(3.2, 0.04, -20.8, 22, 0.06, -19.2, TILE.mud, { scale: 2, faces: { py: 1 } }); // track to the door
+  W.deco(18, 0.04, -30, 38, 0.06, -10, TILE.mud, { scale: 3, faces: { py: 1 } });
+  B.building(x0, z0, x1, z1, 2.8, TILE.plaster, { doors: [{ side: 'w', a: -20.8, b: -19.4 }], windows: [{ side: 'w', a: -23, b: -21.8, y0: 1, y1: 2 }, { side: 'w', a: -18.4, b: -17, y0: 1, y1: 2 }, { side: 'n', a: 25, b: 27, y0: 1, y1: 2 }], floor: TILE.wood, ceil: TILE.wood, roof: false });
+  World.mb.slope([x0 - 0.5, 2.8, z1 + 0.5], [x1 + 0.5, 2.8, z1 + 0.5], [x1 + 0.5, 4.3, (z0 + z1) / 2], [x0 - 0.5, 4.3, (z0 + z1) / 2], TILE.rust, [0.8, 0.5, 0.45], 4, 2);
+  World.mb.slope([x1 + 0.5, 2.8, z0 - 0.5], [x0 - 0.5, 2.8, z0 - 0.5], [x0 - 0.5, 4.3, (z0 + z1) / 2], [x1 + 0.5, 4.3, (z0 + z1) / 2], TILE.rust, [0.7, 0.45, 0.4], 4, 2);
+  W.box(x0 - 0.5, 2.8, z0 - 0.5, x1 + 0.5, 2.85, z1 + 0.5, TILE.wood, { faces: { ny: 1 } });
+  W.wall(x0 - 0.5, 2.8, z0 - 0.5, x1 + 0.5, 4.3, z1 + 0.5, false);
+  W.box(25, 0, -21.2, 27, 0.78, -19.8, TILE.wood, { scale: 1 }); // kitchen table
+  W.deco(25.2, 0.78, -20.9, 25.7, 0.8, -20.5, TILE.paper, { unit: true });
+  W.deco(26.3, 0.78, -20.9, 26.8, 1.05, -20.6, TILE.black, { col: [0.6, 0.5, 0.4] }); // radio
+  W.deco(26.1, 0, -22.4, 26.6, 0.45, -21.9, TILE.wood); W.deco(24, 0.05, -19.2, 24.5, 0.5, -18.4, TILE.wood, { col: [0.8, 0.8, 0.8] }); // chairs, one knocked over
+  W.box(29.2, 0, -23.8, 29.9, 2.0, -21.5, TILE.wood, { scale: 1 }); // dresser
+  W.box(22.2, 0, -23.8, 24.4, 0.5, -22.4, TILE.bunk); W.deco(22.2, 0.5, -23.8, 24.4, 0.6, -22.4, TILE.mattress);
+  W.deco(29.88, 1.3, -19, 29.9, 2.0, -18.2, TILE.flag, { unit: true });
+  B.ceilingLight(26, 2.8, -20, [0.7, 0.55, 0.35], 6);
+  // barn and fence
+  W.box(32, 0, -30, 38, 3.6, -24, TILE.wood, { scale: 2 }); W.deco(31.6, 3.6, -30.4, 38.4, 3.8, -23.6, TILE.corrugated, { top: TILE.corrugated });
+  for (let z = -32; z <= -8; z += 3) W.deco(18, 0, z, 18.12, 1.1, z + 0.12, TILE.wood);
+  W.deco(18, 0.8, -32, 18.08, 0.9, -8, TILE.wood);
+  B.truck(14, -12, false, false);
 }
 
 // the tank that ends the defence: big, slow, can't be killed by rifles
@@ -105,11 +132,10 @@ Levels.m1 = {
   name: 'Mission 1 — Border Watch', ambience: 'night',
   env: () => ({ sun: [0.3, -0.7, 0.6], sunCol: [0.36, 0.42, 0.6], amb: [0.44, 0.46, 0.58], fog: [0.09, 0.1, 0.15], fogD: 0.024, sky: [0.08, 0.09, 0.14], lights: [] }),
   build() { buildM1(); },
-  spawn(cp) { return [[1, 0, -2, 0], [0, 0, -58, PI * 0.8], [0, 0, -94, 0], [0, 0, -95, PI]][cp] || [1, 0, -2, 0]; },
+  spawn(cp) { return [[1, 0, 37, 0], [0, 0, -58, PI * 0.8], [0, 0, -94, 0], [0, 0, -95, PI]][cp] || [1, 0, 37, 0]; },
   loadout(pl) { const w = Save.data.progress.loadout || 'beryl'; if (w !== 'beryl') pl.setLoadout(w); pl.grenades = 3; },
   onKill(a, head) {
     const pl = World.player; if (pl.headshots >= 5) Game.trophy('headhunter');
-    // grenade multi-kill
     const now = World.time; this.nadeKills = (this.nadeKills || []).filter(t => now - t < 0.2);
     if (!head && World.lastBoom != null && now - World.lastBoom < 0.2) { this.nadeKills.push(now); if (this.nadeKills.length >= 3) Game.trophy('nade'); }
   },
@@ -117,21 +143,54 @@ Levels.m1 = {
   async script(cp, g) {
     const pl = World.player, L = this;
     const ally = (name, x, z, look) => { const s = new Soldier({ team: 'ally', x, z, look, name, invuln: true, acc: 1 }); World.actors.push(s); return s; };
-    const marek = ally('Marek', 3, 0, LOOKS.marek()), kuba = ally('Kuba', -1.5, 1.2, LOOKS.kuba()), damian = ally('Damian', 1.5, 3, LOOKS.damian());
+    const marek = ally('Marek', 3, 39, LOOKS.marek()), kuba = ally('Kuba', -1.5, 40, LOOKS.kuba()), damian = ally('Damian', 1.5, 41.5, LOOKS.damian());
     const squad = [marek, kuba, damian];
     let ola = null;
+    const live = () => g === Game.gen;
+    const enemy = (x, z, gx, gz, o = {}) => { const e = new Soldier(Object.assign({ team: 'enemy', x, z, yaw: PI, goal: gx == null ? null : [gx, 0, gz], alert: true, acc: 0.9 }, o)); if (!o.noArrive) e.onArrive = s => { s.holdPos = Math.random() < 0.6; s.crouch = Math.random() < 0.5; }; World.actors.push(e); return e; };
+    const aliveIn = list => list.filter(e => !e.dead).length;
     Game.placeGold('m1', 11.6, 0.15, M1.checkpoint[2] - 3.2);
-    // ---------------- 0: the walk to the checkpoint ----------------
+    // ---------------- 0: the patrol, the farm, the checkpoint ----------------
     if (cp <= 0) {
       for (const s of squad) s.follow = pl;
-      Game.walkOnly = false;
+      Game.walkOnly = true;
       await Game.fade(0, 0.6);
-      await say('Marek', "Right, lads. Nice quiet night. Walk the line, check the tower, home by breakfast.", null, COL.marek);
+      await say('Marek', 'Right, lads. Nice quiet night. Walk the line, check the tower, home by breakfast.', null, COL.marek);
+      await say('Marek', "Patrol pace, Was. No running. You'll scare the cows.", null, COL.marek);
+      Game.objective('Patrol north to the Kamiński farm', [12, 0, -20]);
+      UI.hint(Input.touch ? 'Move with the left stick, drag the right side to look.' : 'WASD to move, mouse to look.', 6);
+      await until(() => pl.pos[2] < 28);
+      await say('Kuba', "Bet you a pack of smokes the radio's just broken.", null, COL.kuba);
+      await say('Damian', "It's not broken. I checked it. Twice.", null, COL.damian);
+      await say('Marek', 'Check it a third time.', null, COL.marek);
+      await until(() => pl.pos[2] < 14);
+      await say('Marek', "My grandfather walked this road in '45. Going the other way.", null, COL.marek);
+      await say('Kuba', "Which way's the other way?", null, COL.kuba);
+      await say('Marek', 'Home.', 2, COL.marek);
+      await until(() => pl.pos[2] < 2);
+      await say('Kuba', 'Hey, Tony. What did you do before the army?', null, COL.kuba);
+      await say('Tony', 'Stuff.', 1.6, COL.tony);
+      await say('Kuba', 'Stuff.', 1.6, COL.kuba);
+      await say('Tony', 'Classified stuff.', 2.2, COL.tony);
+      await until(() => near([12, 0, -20], 12));
+      await say('Marek', "Kamiński farm. Old man always waves from the window. Lights are off.", null, COL.marek);
+      await say('Marek', "Was, check the house. We'll watch the road.", null, COL.marek);
+      marek.follow = kuba.follow = damian.follow = null;
+      marek.goal = [6, 0, -18]; kuba.goal = [4, 0, -23]; damian.goal = [7, 0, -21.5]; for (const s of squad) s.run = false;
+      Game.walkOnly = false;
+      Game.objective('Check the farmhouse', [21.4, 1, -20.1]);
+      let found = 0;
+      Game.addInteract({ pos: [25.45, 0.85, -20.7], r: 2, wide: true, label: 'Read the note', use: async it => { it.enabled = false; await say('Note', '"Gone to Szczecin. The radio says the border is not safe. Feed the dog if he comes back. — the Kamińskis"', 5, '#e8e2cc'); found++; } });
+      Game.addInteract({ pos: [26.55, 0.95, -20.75], r: 2, wide: true, label: 'Turn on the radio', use: async it => { it.enabled = false; Audio.noise(1.8, 2500, 0.6, 0.3, 'bandpass'); await say('Radio', '(Static. Then a calm voice in German, reading out numbers. Then nothing.)', 4.5, '#a0e0e0'); found++; } });
+      await until(() => pl.pos[0] > 22.5);
+      Game.objective('Search the house', null); Game.objExtra = 'Find out where the family went';
+      await until(() => found >= 2);
+      Game.objExtra = '';
+      await say('Tony', 'Family left in a hurry. Someone told them to go.', null, COL.tony);
+      await say('Marek', '...Right. Checkpoint. Move it.', null, COL.marek);
+      for (const s of squad) s.follow = pl;
       Game.objective('Walk to the border checkpoint', M1.checkpoint);
-      UI.hint(Input.touch ? 'Move with the left stick. Tap RUN to sprint.' : 'WASD to move. Hold SHIFT to sprint.', 6);
-      await until(() => pl.pos[2] < -18);
-      say('Kuba', "Bet you a pack of smokes the radio's just broken.", null, COL.kuba).then(() => say('Damian', "It's not broken. I checked it. Twice.", null, COL.damian)).then(() => say('Marek', 'Check it a third time.', null, COL.marek));
-      await until(() => pl.pos[2] < -34);
+      await until(() => pl.pos[2] < -36);
       UI.hint(Input.touch ? 'DUCK to crouch. Crouching makes you harder to hit.' : 'C to crouch. Crouching makes you harder to hit.', 5);
       await until(() => near(M1.checkpoint, 10));
       Game.marker = null;
@@ -158,8 +217,7 @@ Levels.m1 = {
       const it = Game.addInteract({ pos: bino, r: 2.2, wide: true, label: 'Use the binoculars', use: () => { used = true; it.enabled = false; } });
       await until(() => used);
       Game.marker = null; Game.cutscene = true; pl.locked = true;
-      // headlights moving on the German side
-      const convoy = { lights: [], t: 0, update(dt) { this.t += dt; }, draw() { for (let i = 0; i < 14; i++) { const x = -40 + i * 6 + Math.sin(this.t * 0.2 + i) * 2, z = -175 - (i % 4) * 9 + ((this.t * 2 + i * 7) % 20); GL.box(M4.chain(M4.T(x - 0.6, 1, z), M4.S(0.5, 0.35, 0.1)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1); GL.box(M4.chain(M4.T(x + 0.6, 1, z), M4.S(0.5, 0.35, 0.1)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1); } } };
+      const convoy = { t: 0, update(dt) { this.t += dt; }, draw() { for (let i = 0; i < 14; i++) { const x = -40 + i * 6 + Math.sin(this.t * 0.2 + i) * 2, z = -175 - (i % 4) * 9 + ((this.t * 2 + i * 7) % 20); GL.box(M4.chain(M4.T(x - 0.6, 1, z), M4.S(0.5, 0.35, 0.1)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1); GL.box(M4.chain(M4.T(x + 0.6, 1, z), M4.S(0.5, 0.35, 0.1)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1); } } };
       World.dyn.push(convoy);
       for (let i = 0; i < 6; i++) World.addLight([-20 + i * 8, 2, -170], [0.8, 0.75, 0.6], 18);
       const fogWas = World.env.fogD; World.env.fogD = 0.006;
@@ -167,21 +225,19 @@ Levels.m1 = {
       World.flash = [0, 0, 0, 0.6];
       await say('Ola', "That's not a patrol.", 2.4, COL.ola);
       await say('Tony', "That's an army.", 2.4, COL.tony);
-      // a flare goes up
+      await say('Ola', 'Tanks. Trucks. Bridging gear. They’re not here to visit.', 3.2, COL.ola);
       const flare = { p: [6, 4, -160], v: 26, light: World.addLight([6, 4, -160], [2.2, 1.1, 0.9], 70), update(dt) { this.v = Math.max(-1.5, this.v - 14 * dt); this.p[1] = Math.max(2, this.p[1] + this.v * dt); this.p[0] += dt * 0.5; this.light.p = this.p.slice(); }, draw() { GL.billboard(this.p, 1.2, TILE.glow, [1, 0.45, 0.35], 1); } };
       World.dyn.push(flare); Audio.tone(1200, 1.2, 0.1, 'sine', -600);
       for (let i = 0; i < 40; i++) { Game.cam.pitch = lerp(Game.cam.pitch, 0.18, 0.05); await wait(1 / 40); }
       await wait(0.6);
-      // incoming!
       Audio.tone(900, 1.1, 0.25, 'sine', -700); await wait(1.0);
       World.explode([-12, 0, -72], 5, 0, null, 1.4); World.shake = 1.3;
       Game.cam = null; Game.cutscene = false; pl.locked = false; World.env.fogD = fogWas;
       await wait(0.3);
       say('Marek', "WAS! GET DOWN HERE! WE'RE UNDER FIRE!", 3, COL.marek);
       Game.objective('Get to the sandbag line', M1.line);
-      // shells falling while Tony runs
       let shelling = true;
-      (async () => { while (shelling && g === Game.gen) { await wait(rand(1.2, 2.2)); const p = pl.pos; const a = rand(0, TAU), d = rand(9, 22); Audio.tone(1000, 0.7, 0.15, 'sine', -700); await wait(0.7); if (!shelling) break; World.explode([p[0] + Math.cos(a) * d, 0, p[2] + Math.sin(a) * d], 6, 60, null, 1.1); } })();
+      (async () => { while (shelling && live()) { await wait(rand(1.2, 2.2)); const p = pl.pos; const a = rand(0, TAU), d = rand(9, 22); Audio.tone(1000, 0.7, 0.15, 'sine', -700); await wait(0.7); if (!shelling) break; World.explode([p[0] + Math.cos(a) * d, 0, p[2] + Math.sin(a) * d], 6, 60, null, 1.1); } })();
       marek.goal = [-7, 0, -98.6]; kuba.goal = [6.5, 0, -98.6]; damian.goal = [-2.6, 0, -98.2];
       for (const s of squad) s.run = true;
       await until(() => pl.pos[2] < -94);
@@ -200,57 +256,83 @@ Levels.m1 = {
       UI.hint(Input.touch ? 'Tap AIM to aim down the sights. Hold FIRE to shoot (drag it to aim while firing).' : 'RIGHT MOUSE to aim down the sights. LEFT MOUSE to shoot. R to reload.', 7);
       const enemies = [];
       const spawnWave = (list) => {
-        for (const [sx, sz, gx, gz, delay] of list) setTimeout(() => {
-          if (g !== Game.gen) return;
-          const e = new Soldier({ team: 'enemy', x: sx, z: sz, yaw: PI, goal: [gx, 0, gz], alert: true, acc: 0.9, hp: 100 });
-          e.onArrive = s => { s.holdPos = Math.random() < 0.6; s.crouch = Math.random() < 0.5; };
-          World.actors.push(e); enemies.push(e);
-        }, (delay || 0) * 1000);
+        for (const [sx, sz, gx, gz, delay, extra] of list) setTimeout(() => { if (live()) enemies.push(enemy(sx, sz, gx, gz, extra || {})); }, (delay || 0) * 1000);
       };
-      const alive = () => enemies.filter(e => !e.dead).length;
-      const updateCount = () => { Game.objExtra = `Enemies: ${alive()}`; };
+      const updateCount = () => { Game.objExtra = `Enemies: ${aliveIn(enemies)}`; };
       Game.objective('Hold the checkpoint');
-      spawnWave([[-2, -150, -1.5, -112, 0], [2, -152, 1, -106.5, 0.3], [-1, -156, -8, -115.5, 0.8], [1.5, -158, 6, -115.5, 1.2], [0, -162, -4.5, -112, 1.8], [-2.5, -165, 9.5, -115.5, 2.6]]);
+      // wave 1
+      spawnWave([[-2, -150, -1.5, -112, 0], [2, -152, 1, -106.5, 0.3], [-1, -156, -8, -115.5, 0.8], [1.5, -158, 6, -115.5, 1.2], [0, -162, -4.5, -112, 1.8], [-2.5, -165, 9.5, -115.5, 2.6], [1, -168, 4, -113, 3.4]]);
       await wait(4);
-      await until(() => { updateCount(); return alive() === 0; });
+      await until(() => { updateCount(); return aliveIn(enemies) === 0; });
       say('Kuba', 'Is that it? Is that all of them?', null, COL.kuba);
       await wait(2.5);
       await say('Ola', 'No. More coming. Trucks on the bridge.', null, COL.ola);
       UI.hint(Input.touch ? 'Tap GREN to throw a grenade.' : 'Press G to throw a grenade. Q swaps to your pistol.', 6);
+      // wave 2 with flankers
       spawnWave([[-3, -150, -2, -112.5, 0], [3, -151, 1.5, -107, 0.2], [0, -154, -9, -115.5, 0.5], [-2, -156, 9, -115.5, 0.8], [2, -158, 5.5, -115.5, 1.2], [-1, -160, -5.5, -115.5, 1.6], [1, -163, 0, -112, 2.2],
-        [-25, -116, -16, -104, 4], [25, -116, 16, -104, 4.5]]);
+        [-25, -116, -16, -104, 4], [25, -116, 16, -104, 4.5], [-30, -112, -18, -102, 7], [30, -112, 18, -102, 7.5]]);
       await wait(5);
-      await until(() => { updateCount(); return alive() <= 1; });
+      await until(() => { updateCount(); return aliveIn(enemies) <= 1; });
+      // the radio: hold for a minute while Damian calls it in
+      await say('Damian', "Marek! I've found a frequency they're not jamming! I need one minute!", null, COL.damian);
+      await say('Marek', 'You heard him! Nobody gets near Damian!', null, COL.marek);
+      Game.objective('Protect Damian while he radios Szczecin');
+      let t = 60, trickle = 0, flanked = false;
+      while (t > 0 && live()) {
+        await wait(0.25); t -= 0.25; trickle -= 0.25;
+        Game.objExtra = `Radio: ${Math.ceil(t)}s   Enemies: ${aliveIn(enemies)}`;
+        if (trickle <= 0 && aliveIn(enemies) < 7) { trickle = rand(2.5, 4); const x = rand(-3, 3); enemies.push(enemy(x, -150 - rand(0, 10), rand(-10, 10), rand(-116, -107))); }
+        if (!flanked && t < 32) { flanked = true; say('Kuba', 'Right side! In the trees!', 2, COL.kuba); for (const [x, z, gx, gz] of [[32, -96, 15, -97], [34, -100, 16, -101], [30, -92, 14, -93]]) enemies.push(enemy(x, z, gx, gz)); }
+        if (t === 40) say('Damian', 'Szczecin, Szczecin, this is Gryf, come in...', 3, COL.damian);
+        if (t === 20) say('Damian', 'Come on, come on, come ON...', 2.5, COL.damian);
+      }
+      await say('Damian', 'Szczecin, this is Gryf! Kołbaskowo is under attack! The Germans are across the border! Repeat, across the border!', 5, COL.damian);
+      await say('Radio', '(...Gryf, this is Szczecin. Say again? Say again, Gryf?)', 3.5, COL.radio);
+      await say('Damian', "THEY'RE HERE! THEY'RE ALREADY HERE!", 2.5, COL.damian);
+      // wave 3: the gas-mask squad
+      Game.objective('Hold the checkpoint');
+      spawnWave([[-2, -150, -2, -112, 0, { mask: 1 }], [2, -151, 2, -108, 0.3], [0, -155, -9, -115.5, 0.6], [-2, -158, 9, -115.5, 1], [2, -161, -5, -112, 1.5], [0, -164, 5, -112, 2], [-1, -168, 0, -114, 2.6], [1, -172, -1, -110, 3.2]]);
+      await wait(5);
+      await until(() => { updateCount(); return aliveIn(enemies) <= 2; });
       Game.objExtra = '';
-      // the tank
       const tank = new Tank(0, -175); World.dyn.push(tank); Game.targets.push(tank);
       await wait(1.5);
       Audio.noise(3, 90, 1, 0.5, 'lowpass');
       await say('Damian', 'What is that noise?', 2, COL.damian);
       await until(() => tank.p[2] > -150);
       await say('Marek', "TANK! We've got nothing that can stop that!", 2.6, COL.marek);
-      await say('Marek', 'Fall back to the truck! MOVE! MOVE!', 2.2, COL.marek);
+      await say('Marek', 'Fall back! Back to the truck! MOVE! MOVE!', 2.2, COL.marek);
       L.tank = tank;
       Game.checkpoint(3);
     }
-    // ---------------- 3: retreat to the truck ----------------
+    // ---------------- 3: retreat through the checkpoint to the truck ----------------
     if (cp <= 3) {
-      if (cp === 3) { const tank = new Tank(0, -140); World.dyn.push(tank); Game.targets.push(tank); L.tank = tank; await Game.fade(0, 1); }
+      if (cp === 3) { const tank = new Tank(0, -140); World.dyn.push(tank); Game.targets.push(tank); L.tank = tank; marek.pos = [-7, 0, -98.6]; kuba.pos = [6.5, 0, -98.6]; damian.pos = [-2.6, 0, -98.2]; await Game.fade(0, 1); }
       for (const a of World.actors) if (a.team === 'enemy' && !a.dead && a.pos[2] > -104) a.dead = true;
-      Game.objective('Fall back to the truck', M1.truck);
-      for (const s of squad) { s.holdPos = false; s.crouch = false; s.follow = pl; s.run = true; }
       if (ola) { ola.dead = true; ola.pos = [0, -50, 0]; }
-      // artillery along the road
+      for (const s of squad) { s.holdPos = false; s.crouch = false; s.follow = pl; s.run = true; s.goal = null; }
+      Game.objective('Fall back to the checkpoint', M1.checkpoint);
       let shelling = true;
-      (async () => { while (shelling && g === Game.gen) { await wait(rand(0.9, 1.8)); const p = pl.pos; const z = p[2] + rand(-25, 8), x = (Math.random() < 0.5 ? -1 : 1) * rand(5, 18); Audio.tone(1000, 0.6, 0.14, 'sine', -700); await wait(0.6); if (!shelling) break; World.explode([p[0] + x, 0, z], 6, 55, null, 1.1); if (Math.random() < 0.4) World.smoke([p[0] + x, 0, z], 4, 2, 6); } })();
-      // flankers in the forest
-      World.trigger(-60, -64, 60, -50, () => {
-        say('Kuba', 'In the trees! Left side!', 2, COL.kuba);
-        for (const [x, z, gx, gz] of [[-28, -44, -10, -48], [-30, -50, -12, -54], [-26, -38, -8, -40], [28, -30, 10, -34], [30, -26, 12, -24]]) {
-          const e = new Soldier({ team: 'enemy', x, z, goal: [gx, 0, gz], alert: true, acc: 0.8 }); e.onArrive = s => { s.holdPos = true; }; World.actors.push(e);
-        }
+      (async () => { while (shelling && live()) { await wait(rand(1.1, 2)); const p = pl.pos; const z = p[2] + rand(-25, 8), x = (Math.random() < 0.5 ? -1 : 1) * rand(6, 18); Audio.tone(1000, 0.6, 0.14, 'sine', -700); await wait(0.6); if (!shelling) break; World.explode([p[0] + x, 0, z], 6, 55, null, 1.1); if (Math.random() < 0.4) World.smoke([p[0] + x, 0, z], 4, 2, 6); } })();
+      // the checkpoint has been taken from the forest side
+      const cpE = [];
+      for (const [x, z] of [[-7, -62], [-6, -58.5], [7, -66], [9, -65], [4, -56], [-3, -54], [12, -58], [-10, -52]]) cpE.push(enemy(x, z, null, null, { hold: true, crouch: Math.random() < 0.5, noArrive: true, yaw: 0 }));
+      await until(() => pl.pos[2] > -84 || aliveIn(cpE) < 8);
+      await say('Kuba', "They're at the checkpoint! They went round us through the trees!", 2.6, COL.kuba);
+      Game.objective('Fight through the checkpoint', M1.checkpoint);
+      await until(() => { Game.objExtra = `Enemies: ${aliveIn(cpE)}`; return aliveIn(cpE) === 0; });
+      Game.objExtra = '';
+      await say('Marek', 'Clear! Keep going! The truck is back by the road!', 2.6, COL.marek);
+      Game.objective('Get to the truck', M1.truck);
+      World.trigger(-60, -34, 60, -24, () => {
+        say('Ola', "Tony, it's Ola. Trees on your left. I count five.", 2.8, COL.ola);
+        for (const [x, z, gx, gz] of [[-28, -14, -10, -18], [-30, -20, -12, -24], [-26, -8, -8, -10], [28, 0, 10, -4], [30, 4, 12, 6]]) { const e = enemy(x, z, gx, gz); e.onArrive = s => { s.holdPos = true; }; }
       });
-      World.trigger(-60, -30, 60, -20, () => say('Marek', 'Keep going! The truck! Get to the truck!', 2.2, COL.marek));
+      World.trigger(-60, 12, 60, 18, () => {
+        say('Kuba', 'More of them! By the trees!', 2, COL.kuba);
+        for (const [x, z, gx, gz] of [[-24, 34, -9, 30], [24, 30, 9, 26], [-26, 40, -10, 38]]) { const e = enemy(x, z, gx, gz); e.onArrive = s => { s.holdPos = true; }; }
+      });
+      World.trigger(-60, -8, 60, 0, () => say('Marek', 'Keep moving! Do not stop!', 2, COL.marek));
       await until(() => near(M1.truck, 5));
       shelling = false;
       // escape cutscene in the back of the truck
@@ -258,16 +340,18 @@ Levels.m1 = {
       await Game.fade(1, 2.5);
       for (const a of World.actors) if (a.team === 'enemy') a.dead = true;
       for (const s of squad) { s.follow = null; s.goal = null; }
-      marek.pos = [M1.truck[0] - 0.8, 1.3, 4.6]; marek.yaw = -PI / 2; kuba.pos = [M1.truck[0] + 0.8, 1.3, 3.4]; kuba.yaw = PI / 2; damian.pos = [M1.truck[0] + 0.8, 1.3, 5.2]; damian.yaw = PI / 2;
+      const zc = M1.truck[2] + 2;
+      marek.pos = [M1.truck[0] - 0.8, 1.3, zc + 0.6]; marek.yaw = -PI / 2; kuba.pos = [M1.truck[0] + 0.8, 1.3, zc - 0.6]; kuba.yaw = PI / 2; damian.pos = [M1.truck[0] + 0.8, 1.3, zc + 1.2]; damian.yaw = PI / 2;
       for (const s of squad) { s.crouch = true; s.aimPose = 0.2; s.muzzle = 0; s.moving = false; s.update = function (dt) { this.vel = [0, 0, 0]; this.muzzle = 0; }; }
-      const cam = { p: [M1.truck[0] - 0.5, 2.4, 6.9], yaw: 0, pitch: -0.08, fov: 70 }; Game.cam = cam;
+      const cam = { p: [M1.truck[0] - 0.5, 2.4, zc + 2.4], yaw: 0, pitch: -0.08, fov: 70 }; Game.cam = cam;
       await Game.fade(0, 1.5);
-      const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.3 + Math.sin(this.t * 11) * 0.02; } };
+      const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.4 + Math.sin(this.t * 11) * 0.02; } };
       World.dyn.push(ride);
-      (async () => { for (let i = 0; i < 8 && g === Game.gen; i++) { await wait(rand(0.8, 1.6)); World.explode([rand(-25, 25), 0, cam.p[2] - rand(30, 70)], 6, 0, null, 1.2); } })();
+      (async () => { for (let i = 0; i < 10 && live(); i++) { await wait(rand(0.8, 1.6)); World.explode([rand(-25, 25), 0, cam.p[2] - rand(30, 70)], 6, 0, null, 1.2); } })();
       await say('Kuba', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);
       await wait(1);
       await say('Ola', "I'm out. I'm out. I'm in the trees behind you. Go. GO.", 3, COL.ola);
+      await say('Damian', 'They heard us. Szczecin heard us. Right?', 2.6, COL.damian);
       await say('Marek', 'Szczecin. Everyone back to Szczecin.', 2.6, COL.marek);
       await say('Tony', '(It was the last quiet night Poland had.)', 3.5, COL.tony);
       await Game.fade(1, 0.8);

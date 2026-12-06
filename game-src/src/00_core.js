@@ -33,7 +33,7 @@ const Save = {
   defaults() {
     return {
       trophies: {}, gold: {}, progress: { act: 1, mission: 0, campDone: {} },
-      settings: { master: 0.8, sfx: 1, ambience: 0.7, sens: 1, invert: false, fov: 70, quality: 1, filter: true, subtitles: true, aimAssist: true, difficulty: 1, shake: 1, touchSize: 1 },
+      settings: { master: 0.8, sfx: 1, ambience: 0.7, sens: 1, invert: false, fov: 70, quality: 1, filter: true, subtitles: true, aimAssist: true, difficulty: 1, shake: 1, touchSize: 1, outlines: true },
       stats: { kills: 0, headshots: 0, deaths: 0 }
     };
   },

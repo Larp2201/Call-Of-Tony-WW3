@@ -13,7 +13,7 @@ A gritty PS2-style first-person shooter for PC, Android and iPhone. You play Ser
   - Armoury cage to swap your rifle (Beryl, Glauberyt SMG, Mossberg shotgun)
   - Command tent: Kapitan Zieliński starts the mission
   - Hidden secrets 👀
-- **Mission 1: Border Watch.** A night patrol to the Kołbaskowo checkpoint, the watchtower and binoculars, the invasion, holding the sandbag line against two waves, the tank, the retreat under artillery, and the escape in the truck. It has checkpoints, and a stats screen at the end.
+- **Mission 1: Border Watch** (about 7 to 8 minutes). A night patrol past the abandoned Kamiński farm to the Kołbaskowo checkpoint, the watchtower and binoculars, the invasion, holding the sandbag line against three waves while Damian radios Szczecin, the tank, fighting back through the overrun checkpoint, the retreat under artillery, and the escape in the truck. It has checkpoints, and a stats screen at the end.
 - **Trophies**, including hidden ones, and **gold controllers** (2 of 10 in this version).
 
 Coming next: Mission 2 (Harbour of Fire) and Mission 3 (The City Falls).

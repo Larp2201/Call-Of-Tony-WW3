@@ -10,7 +10,7 @@ class Soldier {
     this.gun = this.armed ? undefined : false; this.deathT = 0; this.fall = 0; this.acc = o.acc || 1; this.holdPos = !!o.hold;
     this.onDeath = o.onDeath || null; this.target = null; this.thinkT = 0; this.seen = false; this.stepT = 0; this.talkT = 0;
     this.faceT = 0; this.homeYaw = this.yaw; this.speed = o.speed || 1; this.wander = o.wander || null; this.wanderT = rand(2, 6);
-    this.headshotable = true; this.scale = o.scale || 1; this.alertR = o.alertR || 40;
+    this.outline = this.team === 'enemy'; this.headshotable = true; this.scale = o.scale || 1; this.alertR = o.alertR || 40;
   }
   center() { return [this.pos[0], this.pos[1] + (this.crouch ? 0.7 : 1.0), this.pos[2]]; }
   headPos() { return [this.pos[0], this.pos[1] + (this.crouch ? 1.32 : 1.68), this.pos[2]]; }

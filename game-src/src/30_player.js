@@ -75,10 +75,10 @@ class Player {
     if (!wantCrouch && this.crouch > 0.5 && World.blocked([this.pos[0], this.pos[1] + 1.15, this.pos[2]], this.r, 0.6)) { /* stay crouched under things */ }
     else this.crouch = clamp(this.crouch + (wantCrouch ? 1 : -1) * dt * 6, 0, 1);
     const sprintKey = ctl && (I.key('ShiftLeft') || V.sprint || this.sprintLatch);
-    this.sprinting = sprintKey && fz > 0.3 && this.crouch < 0.2 && this.ads < 0.3 && this.stamina > 0.05 && !this.reloading;
+    this.sprinting = sprintKey && !Game.walkOnly && fz > 0.3 && this.crouch < 0.2 && this.ads < 0.3 && this.stamina > 0.05 && !this.reloading;
     if (!this.sprinting && fl < 0.1) this.sprintLatch = false;
     this.stamina = clamp(this.stamina + (this.sprinting ? -dt / 6 : dt / 4), 0, 1);
-    const speed = (this.sprinting ? 6.4 : 4.1) * lerp(1, 0.5, this.crouch) * lerp(1, 0.6, this.ads) * (Game.walkOnly ? 0.55 : 1);
+    const speed = (this.sprinting ? 6.4 : 4.1) * lerp(1, 0.5, this.crouch) * lerp(1, 0.6, this.ads) * (Game.walkOnly ? 0.62 : 1);
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const tx = (-sy * fz + cy * fx) * speed, tz = (-cy * fz - sy * fx) * speed;
     const acc = this.ground ? 12 : 3;
@@ -164,8 +164,13 @@ class Player {
     const x = lerp(W.pistol ? 0.12 : 0.13, 0, this.ads) + bobX, y = lerp(-0.13, W.pistol ? -0.085 : -0.075, this.ads) - bobY - reloadDip * 0.12 - swapDip * 0.3 - sprint * 0.03, z = lerp(-0.32, -0.25, this.ads) + this.kick * 0.035;
     const base = M4.chain(M4.T(cam.x, cam.y, cam.z), M4.RY(cam.yaw), M4.RX(cam.pitch), M4.RZ(cam.roll || 0), M4.T(x, y, z),
       M4.RY(sprint * 0.7 + reloadDip * 0.3), M4.RX(this.kick * 0.06 - sprint * 0.35 + reloadDip * 0.5), M4.RZ(reloadDip * 0.5 + sprint * 0.3));
-    const B = (px, py, pz, sx, sy, sz, tile, col = [1, 1, 1], uv = [1, 1]) => GL.box(M4.chain(base, M4.T(px, py, pz), M4.S(sx, sy, sz)), tile, col, uv);
     const sleeve = this.look ? this.look.uniform : TILE.camo, sc = this.look && this.look.ucol || [1, 1, 1];
+    const B = (px, py, pz, sx, sy, sz, tile, col = [1, 1, 1], uv = [1, 1]) => {
+      const round = tile === TILE.skin || tile === sleeve; const mesh = round ? GL.meshes.rbox : GL.cube;
+      // sleeves are long along Z: use the rounded limb lying down
+      if (tile === sleeve && sz > sx * 2) GL.drawMesh(GL.meshes.limb, M4.chain(base, M4.T(px, py, pz), M4.RX(PI / 2), M4.S(sx, sz, sy)), tile, col, uv);
+      else GL.drawMesh(mesh, M4.chain(base, M4.T(px, py, pz), M4.S(sx, sy, sz)), tile, col, uv);
+    };
     if (W.pistol) {
       B(0, 0, -0.06, 0.03, 0.04, 0.17, TILE.black, [0.6, 0.6, 0.6]);
       B(0, -0.04, 0.0, 0.028, 0.08, 0.04, TILE.black);

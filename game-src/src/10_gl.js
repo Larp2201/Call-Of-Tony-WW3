@@ -23,6 +23,10 @@ void main() {
   if (uSnap.x > 0.0 && p.w > 0.05) { vec2 s = uSnap; p.xy = floor(p.xy / p.w * s + 0.5) / s * p.w; }
   gl_Position = p;
 }`;
+const FS_HEAD_LOD = `#extension GL_OES_standard_derivatives : enable
+#extension GL_EXT_shader_texture_lod : enable
+#define HAS_LOD 1
+`;
 const FS = `
 precision mediump float;
 uniform sampler2D uD;
@@ -32,7 +36,12 @@ uniform vec3 uFog; uniform float uFogD; uniform vec4 uCol; uniform float uEmit;
 varying vec3 vW; varying vec3 vN; varying vec2 vU; varying vec2 vT; varying vec3 vC;
 void main() {
   vec2 uv = (vT + 0.03 + fract(vU) * 0.94) / 8.0;
+#ifdef HAS_LOD
+  vec2 gx = dFdx(vU) * 0.1175, gy = dFdy(vU) * 0.1175;
+  vec4 t = texture2DGradEXT(uD, uv, gx, gy);
+#else
   vec4 t = texture2D(uD, uv);
+#endif
   if (t.a < 0.5) discard;
   vec3 base = t.rgb * vC * uCol.rgb;
   vec3 N = normalize(vN);
@@ -82,13 +91,22 @@ const GL = {
     const gl = this.cv.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }) || this.cv.getContext('experimental-webgl');
     if (!gl) { this.ok = false; return; }
     this.gl = gl; this.ok = true;
-    this.prog = this.program(VS, FS); this.post = this.program(VS_POST, FS_POST);
+    this.lod = !!(gl.getExtension('OES_standard_derivatives') && gl.getExtension('EXT_shader_texture_lod'));
+    this.prog = this.program(VS, (this.lod ? FS_HEAD_LOD : '') + FS); this.post = this.program(VS_POST, FS_POST);
     for (const n of ['uVP', 'uM', 'uTileOff', 'uUVS', 'uSnap', 'uD', 'uSunDir', 'uSunCol', 'uAmb', 'uEye', 'uLP', 'uLC', 'uFog', 'uFogD', 'uCol', 'uEmit']) this.U[n] = gl.getUniformLocation(this.prog, n);
     for (const n of ['uS', 'uTime', 'uFilter', 'uFlash', 'uRes', 'uHurt', 'uBlack']) this.PU[n] = gl.getUniformLocation(this.post, n);
     this.attr = { aP: gl.getAttribLocation(this.prog, 'aP'), aN: gl.getAttribLocation(this.prog, 'aN'), aU: gl.getAttribLocation(this.prog, 'aU'), aT: gl.getAttribLocation(this.prog, 'aT'), aC: gl.getAttribLocation(this.prog, 'aC') };
     this.atlas = this.makeAtlas();
     const mb = new MeshBuilder(); mb.box(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0, [1, 1, 1], 1, true); this.cube = mb.upload();
     const mq = new MeshBuilder(); mq.quad(0, [1, 1, 1]); this.quad = mq.upload();
+    const L = (prof, n = 8) => { const m = new MeshBuilder(); m.lathe(prof, n); return m.upload(); };
+    this.meshes = {
+      rbox: L([[-0.5, 0.36], [-0.42, 0.5], [0.42, 0.5], [0.5, 0.36]]),
+      limb: L([[-0.5, 0.3], [-0.44, 0.44], [0.3, 0.5], [0.46, 0.44], [0.5, 0.3]]),
+      torso: L([[-0.5, 0.36], [-0.42, 0.42], [0.15, 0.5], [0.42, 0.47], [0.5, 0.34]]),
+      head: L([[-0.5, 0.22], [-0.36, 0.42], [0.05, 0.5], [0.32, 0.46], [0.46, 0.3], [0.5, 0.12]], 10),
+      dome: L([[-0.5, 0.5], [-0.1, 0.5], [0.2, 0.43], [0.4, 0.28], [0.5, 0.05]], 10)
+    };
     this.quadBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.resize();
   },
@@ -242,7 +260,19 @@ const GL = {
     fill(54, '#e0b830'); { const [x, y] = at(54); g.fillStyle = '#fff3a0'; g.fillRect(x, y, T, 6); g.fillStyle = '#8a6a10'; g.beginPath(); g.arc(x + 20, y + 32, 6, 0, TAU); g.arc(x + 44, y + 32, 6, 0, TAU); g.fill(); }
     const gl = this.gl, tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    if (this.lod) {
+      // far-away surfaces sample a smaller copy of their own tile instead of shimmering
+      let prev = c;
+      for (let l = 1, sz = S >> 1; sz >= 1; l++, sz >>= 1) {
+        const m = document.createElement('canvas'); m.width = m.height = sz; const mg = m.getContext('2d'); mg.imageSmoothingEnabled = true;
+        const ts = T >> l;
+        if (ts >= 1) { for (let i = 0; i < ATLAS_N * ATLAS_N; i++) { const x = (i % ATLAS_N), y = Math.floor(i / ATLAS_N); mg.drawImage(c, x * T, y * T, T, T, x * ts, y * ts, ts, ts); } }
+        else mg.drawImage(prev, 0, 0, prev.width, prev.height, 0, 0, sz, sz);
+        gl.texImage2D(gl.TEXTURE_2D, l, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m); prev = m;
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
+    } else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.atlasCanvas = c; return tex;
   },
@@ -263,7 +293,7 @@ const GL = {
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
     gl.useProgram(this.prog);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.atlas); gl.uniform1i(U.uD, 0);
-    const proj = M4.persp(cam.fov * PI / 180, this.w / this.h, 0.08, 500);
+    const proj = M4.persp(cam.fov * PI / 180, this.w / this.h, 0.12, 450);
     this.vp = M4.mul(proj, M4.view(cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0));
     gl.uniformMatrix4fv(U.uVP, false, this.vp);
     gl.uniform2f(U.uSnap, SET().filter ? this.w * 0.5 : 0, SET().filter ? this.h * 0.5 : 0);
@@ -291,6 +321,14 @@ const GL = {
     gl.uniform2f(U.uTileOff, tile % ATLAS_N, Math.floor(tile / ATLAS_N)); gl.uniform2f(U.uUVS, uvs[0], uvs[1]);
     gl.uniform4f(U.uCol, col[0], col[1], col[2], alpha); gl.uniform1f(U.uEmit, emit);
     gl.drawArrays(gl.TRIANGLES, 0, this.cube.n);
+  },
+  drawMesh(mesh, M, tile, col = [1, 1, 1], uvs = [1, 1], emit = 0, alpha = 1) {
+    const gl = this.gl, U = this.U;
+    if (this.bound !== mesh) { this.bindMesh(mesh); this.bound = mesh; }
+    gl.uniformMatrix4fv(U.uM, false, M);
+    gl.uniform2f(U.uTileOff, tile % ATLAS_N, Math.floor(tile / ATLAS_N)); gl.uniform2f(U.uUVS, uvs[0], uvs[1]);
+    gl.uniform4f(U.uCol, col[0], col[1], col[2], alpha); gl.uniform1f(U.uEmit, emit);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.n);
   },
   billboard(pos, size, tile, col, emit = 1, alpha = 1) {
     const cam = this.cam; const M = M4.chain(M4.T(pos[0], pos[1], pos[2]), M4.RY(cam.yaw), M4.RX(cam.pitch), M4.S(size, size, size));
@@ -347,6 +385,29 @@ class MeshBuilder {
     if (F.nx) this.face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], U(sz), U(sy), tile, sh(0.8));
     if (F.py) this.face([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], U(sx), U(sz), topTile == null ? tile : topTile, sh(1));
     if (F.ny) this.face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], U(sx), U(sz), tile, sh(0.6));
+  }
+  // n-sided shape spun around Y. prof = [[y, radius], ...] from bottom to top; flat-shaded like a PS2 model
+  lathe(prof, n = 8) {
+    const ang = i => (i + 0.5) / n * TAU, k = 1 / Math.cos(PI / n); // so flat sides sit at the given radius
+    const P = (r, y, i) => [Math.sin(ang(i)) * r * k, y, Math.cos(ang(i)) * r * k];
+    const col = [1, 1, 1];
+    for (let j = 0; j < prof.length - 1; j++) {
+      const [y0, r0] = prof[j], [y1, r1] = prof[j + 1];
+      for (let i = 0; i < n; i++) {
+        const a = P(r0, y0, i), b = P(r0, y0, i + 1), c = P(r1, y1, i + 1), d = P(r1, y1, i);
+        const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+        let nn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const l = Math.hypot(...nn) || 1; nn = nn.map(v => v / l);
+        if (Math.hypot(e1[0], e1[2]) < 1e-6) { const cc = P(r1, y1, i + 0.5); nn = [cc[0], 0.5, cc[2]]; }
+        const u0 = i / n, u1 = (i + 1) / n, v0 = 0.5 - y0, v1 = 0.5 - y1, sh = 0.85 + 0.15 * Math.max(0, nn[1]);
+        this.tri(a, b, c, nn, [u0, v0], [u1, v0], [u1, v1], 0, [sh, sh, sh]);
+        this.tri(a, c, d, nn, [u0, v0], [u1, v1], [u0, v1], 0, [sh, sh, sh]);
+      }
+    }
+    const capB = prof[0], capT = prof[prof.length - 1];
+    for (let i = 0; i < n; i++) {
+      if (capT[1] > 0.001) this.tri([0, capT[0], 0], P(capT[1], capT[0], i), P(capT[1], capT[0], i + 1), [0, 1, 0], [0.5, 0.5], [0, 0], [1, 0], 0, col);
+      if (capB[1] > 0.001) this.tri([0, capB[0], 0], P(capB[1], capB[0], i + 1), P(capB[1], capB[0], i), [0, -1, 0], [0.5, 0.5], [1, 1], [0, 1], 0, [0.6, 0.6, 0.6]);
+    }
   }
   quad(tile, col) { this.face([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1], 1, 1, tile, col); }
   // a sloped roof / ramp along X rising toward +X? generic: four corners given

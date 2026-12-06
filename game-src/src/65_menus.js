@@ -61,6 +61,7 @@ const Menus = {
       { label: 'PS2 filter (grain, wobble)', value: () => onOff(S.filter), left: tog('filter'), right: tog('filter') },
       { label: 'Screen shake', value: () => pct(S.shake), left: ch('shake', -1, 0, 1, 0.25), right: ch('shake', 1, 0, 1, 0.25) },
       { label: 'Subtitles', value: () => onOff(S.subtitles), left: tog('subtitles'), right: tog('subtitles') },
+      { label: 'Red enemy outlines', value: () => onOff(S.outlines), left: tog('outlines'), right: tog('outlines') },
       { label: 'Aim assist (phone / pad)', value: () => onOff(S.aimAssist), left: tog('aimAssist'), right: tog('aimAssist') },
       { label: 'Touch button size', value: () => pct(S.touchSize), left: ch('touchSize', -1, 0.7, 1.4, 0.1), right: ch('touchSize', 1, 0.7, 1.4, 0.1) },
       { label: 'Difficulty', value: () => DIFF[S.difficulty].name, left: cyc('difficulty', 4, -1), right: cyc('difficulty', 4, 1) },

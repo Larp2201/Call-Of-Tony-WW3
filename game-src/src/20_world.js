@@ -189,52 +189,75 @@ const World = {
 };
 
 // ================= HUMANOID MODEL (soldiers, squad, NPCs) =================
-// Blocky PS2-style figure built from boxes. look = { face, uniform, helmet, skin, extra }
+// Rounded low-poly figure with knees, elbows, hands and a round head. look = { face, uniform, helmet, ... }
+const _parts = [];
 function drawHumanoid(h) {
-  const L = h.look, yaw = h.yaw, s = h.scale || 1;
-  const base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.25 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw), M4.RX(-(h.fall || 0)), M4.S(s));
-  const P = (x, y, z, sx, sy, sz, tile, col, rx = 0, rz = 0, pivotY = 0) => {
-    GL.box(M4.chain(base, M4.T(x, y + pivotY, z), M4.RX(rx), M4.RZ(rz), M4.T(0, -pivotY, 0), M4.S(sx, sy, sz)), tile, col || [1, 1, 1]);
-  };
-  const crouch = h.crouch ? 0.35 : 0;
-  const walk = h.walkPhase || 0, sw = Math.sin(walk) * (h.moving ? 0.55 : 0);
-  const uni = L.uniform == null ? TILE.camo : L.uniform, uc = L.ucol || [1, 1, 1];
-  // legs
-  const hipY = 0.92 - crouch;
-  P(-0.12, hipY - 0.44, 0, 0.17, 0.88, 0.19, uni, uc, sw, 0, 0.44);
-  P(0.12, hipY - 0.44, 0, 0.17, 0.88, 0.19, uni, uc, -sw, 0, 0.44);
-  P(-0.12, hipY - 0.86 + Math.max(0, sw) * 0.1, -0.04 + Math.sin(walk) * (h.moving ? 0.18 : 0), 0.19, 0.14, 0.28, TILE.black);
-  P(0.12, hipY - 0.86 + Math.max(0, -sw) * 0.1, -0.04 - Math.sin(walk) * (h.moving ? 0.18 : 0), 0.19, 0.14, 0.28, TILE.black);
-  // torso + vest
-  const ty = hipY + 0.32;
-  P(0, ty, 0, 0.46, 0.66, 0.26, uni, uc);
-  if (L.vest !== false) P(0, ty + 0.03, -0.02, 0.5, 0.5, 0.32, L.vestTile || TILE.helmet, L.vestCol || [0.85, 0.85, 0.8]);
-  if (L.armband) P(-0.29, ty + 0.18, 0, 0.13, 0.1, 0.2, TILE.plain, L.armband);
-  if (L.flagPatch) P(-0.3, ty + 0.2, 0, 0.12, 0.08, 0.16, TILE.flag);
-  // head
-  const hy = ty + 0.5;
-  P(0, hy, 0, 0.27, 0.3, 0.27, TILE.skin, L.skinCol || [0.95, 0.85, 0.8]);
-  P(0, hy, -0.137, 0.26, 0.29, 0.01, L.face == null ? TILE.face : L.face, [1, 1, 1]);
-  P(0, hy + 0.1, 0.02, 0.28, 0.12, 0.27, TILE.plain, L.hair || [0.25, 0.2, 0.15]);
-  if (L.helmet !== false) P(0, hy + 0.13, 0.01, 0.33, 0.15, 0.35, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]);
-  if (L.cap) P(0, hy + 0.14, 0, 0.3, 0.1, 0.3, L.cap, L.capCol || [1, 1, 1]);
-  if (L.beanie) P(0, hy + 0.15, 0, 0.29, 0.12, 0.29, TILE.black, [0.6, 0.15, 0.15]);
-  if (L.mask) P(0, hy - 0.02, -0.12, 0.28, 0.22, 0.06, TILE.gasmask);
-  // arms
-  const aim = h.aimPose || 0;
-  const armRX = lerp(sw * 0.6, -1.35, aim), armRX2 = lerp(-sw * 0.6, -1.25, aim);
-  P(-0.32, ty + 0.25 - 0.3, aim * -0.05, 0.14, 0.62, 0.15, uni, uc, armRX, lerp(0, 0.25, aim), 0.3);
-  P(0.32, ty + 0.25 - 0.3, 0, 0.14, 0.62, 0.15, uni, uc, armRX2, lerp(0, -0.35, aim), 0.3);
-  // gun
-  if (h.gun !== false && L.gun !== false) {
-    const gy = ty + lerp(-0.05, 0.12, aim), gz = lerp(-0.25, -0.45, aim), gx = lerp(0.12, 0.08, aim), gp = lerp(0.9, 0, aim);
-    const gm = M4.chain(base, M4.T(gx, gy, gz), M4.RX(gp * 0.6), M4.RY(lerp(0.4, 0, aim)));
-    GL.box(M4.chain(gm, M4.S(0.07, 0.12, 0.6)), TILE.black);
-    GL.box(M4.chain(gm, M4.T(0, -0.1, -0.06), M4.S(0.05, 0.16, 0.08)), TILE.black);
-    GL.box(M4.chain(gm, M4.T(0, -0.02, 0.36), M4.S(0.06, 0.12, 0.2)), L.gunStock || TILE.black);
-    if (h.muzzle > 0) GL.box(M4.chain(gm, M4.T(0, 0.02, -0.42), M4.S(0.18 * h.muzzle * 2)), TILE.glow, [1, 0.8, 0.4], [1, 1], 1);
+  const L = h.look, yaw = h.yaw, sc = h.scale || 1, G = GL.meshes;
+  const parts = _parts; parts.length = 0;
+  const base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.2 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw), M4.RX(-(h.fall || 0)), M4.S(sc));
+  const add = (mesh, M, sx, sy, sz, tile, col) => parts.push([mesh, M, sx, sy, sz, tile, col || [1, 1, 1]]);
+  const uni = L.uniform == null ? TILE.camo : L.uniform, uc = L.ucol || [1, 1, 1], skin = L.skinCol || [0.95, 0.85, 0.8];
+  const cr = h.crouch ? 1 : 0, mv = h.moving ? 1 : 0, walk = h.walkPhase || 0, aim = h.aimPose || 0;
+  const hipY = 0.93 - cr * 0.36;
+  // ---- legs ----
+  for (const side of [-1, 1]) {
+    const ph = walk + (side > 0 ? PI : 0), swing = Math.sin(ph) * 0.55 * mv, knee = Math.max(0, -Math.cos(ph)) * 0.9 * mv;
+    const hip = M4.chain(base, M4.T(side * 0.11, hipY, 0), M4.RX(swing + cr * (side > 0 ? 1.25 : 0.4)));
+    add(G.limb, M4.chain(hip, M4.T(0, -0.22, 0)), 0.17, 0.46, 0.18, uni, uc);
+    const kn = M4.chain(hip, M4.T(0, -0.44, 0), M4.RX(-knee - cr * (side > 0 ? 1.9 : 1.55)));
+    add(G.limb, M4.chain(kn, M4.T(0, -0.2, 0)), 0.14, 0.42, 0.15, uni, uc);
+    add(G.rbox, M4.chain(kn, M4.T(0, -0.43, -0.045)), 0.15, 0.11, 0.27, TILE.black);
   }
-  if (L.extra) L.extra(base, P);
+  // ---- body ----
+  const tor = M4.chain(base, M4.T(0, hipY, 0), M4.RX(cr * 0.25 + aim * 0.06));
+  add(G.rbox, M4.chain(tor, M4.T(0, 0.03, 0)), 0.34, 0.2, 0.22, uni, uc);
+  add(G.torso, M4.chain(tor, M4.T(0, 0.33, 0)), 0.42, 0.5, 0.25, uni, uc);
+  if (L.vest !== false) {
+    const vt = L.vestTile || TILE.helmet, vc = L.vestCol || [0.85, 0.85, 0.8];
+    add(G.rbox, M4.chain(tor, M4.T(0, 0.36, 0)), 0.45, 0.38, 0.3, vt, vc);
+    for (const x of [-0.12, 0, 0.12]) add(G.rbox, M4.chain(tor, M4.T(x, 0.27, -0.16)), 0.1, 0.13, 0.06, vt, [vc[0] * 0.85, vc[1] * 0.85, vc[2] * 0.85]);
+  }
+  add(G.limb, M4.chain(tor, M4.T(0, 0.62, 0)), 0.1, 0.1, 0.1, TILE.skin, skin);
+  // ---- head ----
+  const hd = M4.chain(tor, M4.T(0, 0.79, 0));
+  add(G.head, hd, 0.24, 0.28, 0.25, TILE.skin, skin);
+  add(G.rbox, M4.chain(hd, M4.T(0, -0.005, -0.118)), 0.19, 0.24, 0.02, L.face == null ? TILE.face : L.face);
+  if (L.helmet !== false) { add(G.dome, M4.chain(hd, M4.T(0, 0.08, 0.01)), 0.31, 0.2, 0.33, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.0, 0.01)), 0.32, 0.03, 0.34, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); }
+  else if (L.beanie) add(G.dome, M4.chain(hd, M4.T(0, 0.08, 0.01)), 0.27, 0.19, 0.28, TILE.black, [0.6, 0.15, 0.15]);
+  else if (L.cap) { add(G.dome, M4.chain(hd, M4.T(0, 0.09, 0.01)), 0.27, 0.15, 0.28, L.cap, L.capCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.1, -0.15)), 0.2, 0.02, 0.1, L.cap, L.capCol || [1, 1, 1]); }
+  else add(G.dome, M4.chain(hd, M4.T(0, 0.075, 0.015)), 0.255, 0.16, 0.265, TILE.plain, L.hair || [0.25, 0.2, 0.15]);
+  if (L.mask) add(G.rbox, M4.chain(hd, M4.T(0, -0.04, -0.12)), 0.22, 0.17, 0.06, TILE.gasmask);
+  if (L.armband) add(G.limb, M4.chain(tor, M4.T(-0.27, 0.42, 0)), 0.13, 0.08, 0.14, TILE.plain, L.armband);
+  if (L.flagPatch) add(G.rbox, M4.chain(tor, M4.T(-0.285, 0.47, 0)), 0.04, 0.07, 0.11, TILE.flag);
+  // ---- arms ----
+  for (const side of [-1, 1]) {
+    const ph = walk + (side > 0 ? 0 : PI), swing = Math.sin(ph) * 0.45 * mv * (1 - aim);
+    const fwd = lerp(swing, side > 0 ? 0.95 : 1.25, aim), inw = side * lerp(0, side > 0 ? 0.35 : 0.55, aim), bend = lerp(0.25, side > 0 ? 0.9 : 0.35, aim);
+    const sh = M4.chain(tor, M4.T(side * 0.28, 0.54, 0), M4.RY(inw), M4.RX(fwd), M4.RZ(side * 0.08 * (1 - aim)));
+    add(G.limb, M4.chain(sh, M4.T(0, -0.15, 0)), 0.13, 0.32, 0.14, uni, uc);
+    const el = M4.chain(sh, M4.T(0, -0.3, 0), M4.RX(bend));
+    add(G.limb, M4.chain(el, M4.T(0, -0.13, 0)), 0.11, 0.28, 0.12, uni, uc);
+    add(G.rbox, M4.chain(el, M4.T(0, -0.3, 0)), 0.09, 0.1, 0.1, TILE.skin, skin);
+  }
+  // ---- rifle ----
+  if (h.gun !== false && L.gun !== false) {
+    const gm = M4.chain(tor, M4.T(lerp(0.12, 0.1, aim), lerp(0.25, 0.46, aim), lerp(-0.25, -0.33, aim)), M4.RX(lerp(-0.65, 0, aim)), M4.RY(lerp(0.35, 0, aim)));
+    add(G.rbox, gm, 0.06, 0.11, 0.55, TILE.black, [0.75, 0.75, 0.75]);
+    add(G.rbox, M4.chain(gm, M4.T(0, 0.01, -0.4)), 0.035, 0.035, 0.3, TILE.black, [0.5, 0.5, 0.5]);
+    add(G.rbox, M4.chain(gm, M4.T(0, -0.1, -0.06)), 0.045, 0.15, 0.07, TILE.black);
+    add(G.rbox, M4.chain(gm, M4.T(0, -0.03, 0.33)), 0.055, 0.12, 0.2, L.gunStock || TILE.black, [0.8, 0.8, 0.8]);
+    if (h.muzzle > 0) GL.drawMesh(G.rbox, M4.chain(gm, M4.T(0, 0.01, -0.6), M4.S(0.2 * h.muzzle)), TILE.glow, [1, 0.8, 0.4], [1, 1], 1);
+  }
+  if (L.extra) L.extra(base, (x, y, z, sx, sy, sz, tile, col) => add(G.rbox, M4.chain(base, M4.T(x, y, z)), sx, sy, sz, tile, col));
+  // ---- red outline for enemies (inverted hull) ----
+  const gl = GL.gl;
+  if (h.outline && !h.dead && SET().outlines) {
+    gl.cullFace(gl.FRONT);
+    const k = 0.045 + Math.min(0.06, dist3(h.pos, [GL.cam.x, GL.cam.y, GL.cam.z]) * 0.0012);
+    for (const [mesh, M, sx, sy, sz] of parts) GL.drawMesh(mesh, M4.chain(M, M4.S(sx + k, sy + k, sz + k)), TILE.plain, [1, 0.08, 0.04], [1, 1], 1);
+    gl.cullFace(gl.BACK);
+  }
+  for (const [mesh, M, sx, sy, sz, tile, col] of parts) GL.drawMesh(mesh, M4.chain(M, M4.S(sx, sy, sz)), tile, col);
 }
 
 // ================= GRENADE =================

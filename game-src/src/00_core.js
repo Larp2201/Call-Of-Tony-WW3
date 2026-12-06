@@ -144,7 +144,7 @@ const Input = {
     addEventListener('mouseup', e => { if (e.button === 0) this.mouse.left = false; if (e.button === 2) this.mouse.right = false; });
     addEventListener('mousemove', e => {
       UI.mx = e.clientX; UI.my = e.clientY;
-      if (this.locked) { this.mouse.dx += e.movementX; this.mouse.dy += e.movementY; }
+      if (this.locked || (e.buttons && !this.touch && typeof Game !== 'undefined' && Game.state === 'play')) { this.mouse.dx += e.movementX; this.mouse.dy += e.movementY; }
     });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('wheel', e => { if (Game.state === 'play') this.pressed.Wheel = true; UI.wheel(e.deltaY); }, { passive: true });

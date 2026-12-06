@@ -73,7 +73,7 @@ function buildM1() {
 // the Kamiński farm, east of the road
 function buildFarm() {
   const W = World, x0 = 22, x1 = 30, z0 = -24, z1 = -16;
-  W.deco(3.2, 0.04, -20.8, 22, 0.06, -19.2, TILE.mud, { scale: 2, faces: { py: 1 } }); // track to the door
+  W.deco(3.2, 0.04, -20.8, 22, 0.06, -19.2, TILE.mud, { scale: 2, faces: { py: 1 }, layer: 2, col: [0.8, 0.75, 0.7] }); // track to the door
   W.deco(18, 0.04, -30, 38, 0.06, -10, TILE.mud, { scale: 3, faces: { py: 1 } });
   B.building(x0, z0, x1, z1, 2.8, TILE.plaster, { doors: [{ side: 'w', a: -20.8, b: -19.4 }], windows: [{ side: 'w', a: -23, b: -21.8, y0: 1, y1: 2 }, { side: 'w', a: -18.4, b: -17, y0: 1, y1: 2 }, { side: 'n', a: 25, b: 27, y0: 1, y1: 2 }], floor: TILE.wood, ceil: TILE.wood, roof: false });
   World.mb.slope([x0 - 0.5, 2.8, z1 + 0.5], [x1 + 0.5, 2.8, z1 + 0.5], [x1 + 0.5, 4.3, (z0 + z1) / 2], [x0 - 0.5, 4.3, (z0 + z1) / 2], TILE.rust, [0.8, 0.5, 0.45], 4, 2);

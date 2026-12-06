@@ -125,7 +125,14 @@ class Soldier {
     }
   }
   fireAt(T, tp, d) {
-    const me = this.headPos(); me[1] -= 0.2; this.muzzle = 1;
+    const me = this.headPos(); me[1] -= 0.2;
+    // only shoot at a part of the target that can actually be seen from the gun
+    const pl0 = World.player, pts = T === pl0 ? [pl0.eye(), pl0.center(), [pl0.pos[0], pl0.pos[1] + 0.5, pl0.pos[2]]] : [T.headPos(), T.center()];
+    const vis = pts.filter(q => World.canSee(me, q));
+    if (!vis.length) { this.burst = 0; this.fireCd = rand(0.3, 0.6); this.target = null; return; }
+    tp = vis[Math.floor(Math.random() * vis.length)];
+    const exposure = vis.length / pts.length;
+    this.muzzle = 1;
     Audio.shot('enemy', this.pos);
     World.addLight([me[0], me[1], me[2]], [1.4, 1, 0.5], 5, 0.06);
     const pl = World.player;
@@ -134,9 +141,9 @@ class Soldier {
       chance = 0.33 * DIFF[SET().difficulty].enemyAcc * this.acc * clamp(1.4 - d / 45, 0.25, 1.2);
       if (T === pl) { if (pl.crouch > 0.5) chance *= 0.7; if (Math.hypot(pl.vel[0], pl.vel[2]) > 5) chance *= 0.65; if (pl.lastHurt < 0.5) chance *= 0.6; }
     } else chance = 0.22 * this.acc;
-    const hit = Math.random() < chance;
+    const hit = Math.random() < chance * (0.45 + 0.55 * exposure);
     const miss = hit ? [0, 0, 0] : [rand(-1, 1) * 1.2, rand(-0.6, 0.9), rand(-1, 1) * 1.2];
-    const end = [tp[0] + miss[0], tp[1] + miss[1] - (hit ? 0.3 : 0), tp[2] + miss[2]];
+    const end = [tp[0] + miss[0], tp[1] + miss[1], tp[2] + miss[2]];
     World.tracer(me, end, this.team === 'enemy' ? [1, 0.7, 0.4] : [1, 0.9, 0.6]);
     if (hit) {
       if (T === pl) pl.damage(rand(9, 15), this.pos);

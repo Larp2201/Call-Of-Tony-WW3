@@ -340,15 +340,40 @@ const GL = {
     const speck = (id, cols, n, sz = 1) => { const [x, y] = at(id); for (let i = 0; i < n; i++) { g.fillStyle = cols[Math.floor(R() * cols.length)]; g.fillRect(x + Math.floor(R() * T), y + Math.floor(R() * T), sz, sz); } };
     const blobs = (id, cols, n, mn, mx) => { const [x, y] = at(id); for (let i = 0; i < n; i++) { g.fillStyle = cols[Math.floor(R() * cols.length)]; const w = mn + R() * (mx - mn), h = mn + R() * (mx - mn) * 0.7, px = R() * T, py = R() * T; for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) { g.save(); g.beginPath(); g.rect(x, y, T, T); g.clip(); g.beginPath(); g.ellipse(x + px + ox, y + py + oy, w / 2, h / 2, R() * 3, 0, TAU); g.fill(); g.restore(); } } };
     const lines = (id, col, step, vertical, w = 1) => { const [x, y] = at(id); g.fillStyle = col; for (let i = 0; i < T; i += step) vertical ? g.fillRect(x + i, y, w, T) : g.fillRect(x, y + i, T, w); };
-    const face = (id, skin, hair, eyes, extra) => {
-      fill(id, skin); speck(id, ['rgba(0,0,0,0.06)', 'rgba(255,255,255,0.05)'], 300, 2);
-      const [x, y] = at(id); g.fillStyle = hair; g.fillRect(x, y, T, 14); g.fillRect(x, y, 6, 26); g.fillRect(x + T - 6, y, 6, 26);
-      g.fillStyle = '#f4f0e8'; g.fillRect(x + 15, y + 25, 11, 6); g.fillRect(x + 38, y + 25, 11, 6);
-      g.fillStyle = eyes; g.fillRect(x + 18, y + 25, 6, 6); g.fillRect(x + 41, y + 25, 6, 6);
-      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x + 14, y + 21, 13, 3); g.fillRect(x + 37, y + 21, 13, 3);
-      g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x + 29, y + 30, 6, 12);
-      g.fillStyle = 'rgba(110,40,40,0.6)'; g.fillRect(x + 22, y + 47, 20, 4);
-      if (extra) extra(x, y);
+    // a face that wraps round a whole head: front in the middle of the tile, ears at the sides, hair round the back
+    const face = (id, skin, hair, eyes, o = {}) => {
+      const [x, y] = at(id); g.fillStyle = skin; g.fillRect(x, y, T, T);
+      g.fillStyle = 'rgba(0,0,0,0.13)'; g.fillRect(x, y, 14, T); g.fillRect(x + 50, y, 14, T); // sides in shadow
+      speck(id, ['rgba(0,0,0,0.05)', 'rgba(255,255,255,0.05)'], 160, 2);
+      g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x + 20, y + 54, 24, 10); // jaw shadow
+      // ears
+      g.fillStyle = skin; g.fillRect(x + 13, y + 30, 4, 11); g.fillRect(x + 47, y + 30, 4, 11);
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 14, y + 32, 2, 7); g.fillRect(x + 48, y + 32, 2, 7);
+      // hair: top, back and sides
+      g.fillStyle = hair; g.fillRect(x, y, T, o.bald ? 8 : 18);
+      if (!o.bald) { g.fillRect(x, y, 13, o.longHair ? 62 : 40); g.fillRect(x + 51, y, 13, o.longHair ? 62 : 40); g.fillRect(x + 13, y, 6, o.longHair ? 50 : 24); g.fillRect(x + 45, y, 6, o.longHair ? 50 : 24); }
+      g.fillRect(x + 21, y + 18, 22, 2); // hairline
+      g.save(); g.translate(0, 8);
+      // eye sockets, eyes, brows (big and bold so they read at low resolution)
+      g.fillStyle = 'rgba(60,30,20,0.22)'; g.fillRect(x + 20, y + 20, 11, 9); g.fillRect(x + 33, y + 20, 11, 9);
+      g.fillStyle = '#f3eee6'; g.fillRect(x + 21, y + 22, 9, 5); g.fillRect(x + 34, y + 22, 9, 5);
+      g.fillStyle = eyes; g.fillRect(x + 24, y + 22, 4, 5); g.fillRect(x + 36, y + 22, 4, 5);
+      g.fillStyle = '#0d0d0d'; g.fillRect(x + 25, y + 23, 2, 3); g.fillRect(x + 37, y + 23, 2, 3);
+      g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillRect(x + 25, y + 23, 1, 1); g.fillRect(x + 37, y + 23, 1, 1);
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x + 21, y + 21, 9, 1); g.fillRect(x + 34, y + 21, 9, 1);
+      g.fillStyle = o.brow || hair; g.fillRect(x + 20, y + 17, 11, 3); g.fillRect(x + 33, y + 17, 11, 3);
+      // nose, cheeks and mouth
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x + 29, y + 25, 2, 9); g.fillRect(x + 28, y + 33, 8, 2);
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(x + 31, y + 25, 2, 8);
+      g.fillStyle = 'rgba(200,90,80,0.18)'; g.fillRect(x + 20, y + 30, 6, 4); g.fillRect(x + 38, y + 30, 6, 4);
+      g.fillStyle = '#7a3a34'; g.fillRect(x + 26, y + 38, 12, 3); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x + 26, y + 38, 12, 1);
+      g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x + 28, y + 42, 8, 2);
+      if (o.beard) { g.fillStyle = o.beard; g.fillRect(x + 17, y + 33, 30, 24); g.fillRect(x + 19, y + 57, 26, 4); g.fillStyle = '#6a3028'; g.fillRect(x + 26, y + 39, 12, 2); }
+      if (o.moustache) { g.fillStyle = o.moustache; g.fillRect(x + 24, y + 35, 16, 3); }
+      if (o.glasses) { g.strokeStyle = '#1a1a1a'; g.lineWidth = 1; g.lineWidth = 2; g.strokeRect(x + 20, y + 21, 11, 7); g.strokeRect(x + 33, y + 21, 11, 7); g.fillStyle = '#1a1a1a'; g.fillRect(x + 31, y + 23, 2, 1); g.fillRect(x + 14, y + 23, 6, 1); g.fillRect(x + 44, y + 23, 6, 1); }
+      g.restore();
+      if (o.balaclava) { g.fillStyle = '#26282a'; g.fillRect(x, y, T, 24); g.fillRect(x, y + 37, T, 27); g.fillRect(x, y, 21, T); g.fillRect(x + 43, y, 21, T); speck(id, ['rgba(255,255,255,0.04)'], 80, 2); }
+      if (o.scar) { g.fillStyle = 'rgba(150,70,70,0.6)'; g.fillRect(x + 39, y + 30, 1, 9); }
     };
     // 0 concrete
     fill(0, '#7d7a72'); speck(0, ['#6c6962', '#8e8b83', '#5f5c56'], 900, 2); blobs(0, ['rgba(40,40,30,0.18)'], 6, 10, 30);
@@ -377,7 +402,7 @@ const GL = {
     // 12 water
     fill(12, '#1d2b30'); speck(12, ['#243940', '#18252a', '#2f4a52'], 600, 2);
     // 13 Tony's face: fair skin, light blond hair, light eyes
-    face(13, '#e2bc9e', '#d9c27c', '#6d8aa0');
+    face(13, '#e2bc9e', '#d9c27c', '#6d8aa0', { brow: '#b89a5a' });
     // 14 generic face
     face(14, '#c99a78', '#3a2c20', '#3b2b1d');
     // 15 plain white
@@ -425,12 +450,12 @@ const GL = {
     // 36 poster
     fill(36, '#d9cfa8'); { const [x, y] = at(36); g.fillStyle = '#c8102e'; g.fillRect(x + 4, y + 4, T - 8, 18); g.fillStyle = '#fff'; g.font = 'bold 8px sans-serif'; g.fillText('WOJSKO', x + 14, y + 16); g.fillStyle = '#3b4430'; g.fillRect(x + 16, y + 26, 32, 30); g.fillStyle = '#222'; g.font = '6px sans-serif'; g.fillText('BRONIMY POLSKI', x + 6, y + 62); }
     // 37-41 squad faces
-    face(37, '#d4a483', '#5a4632', '#3a2a1a', (x, y) => { g.fillStyle = '#5a4632'; g.fillRect(x + 10, y + 40, 44, 22); g.fillStyle = 'rgba(110,40,40,0.6)'; g.fillRect(x + 22, y + 46, 20, 3); }); // Marek: big beard
-    face(38, '#dcb595', '#7a3e1c', '#2f4a2a'); // Kuba: ginger-brown hair
-    face(39, '#e0b8a0', '#2a1c14', '#3a5a6a', (x, y) => { g.fillStyle = '#2a1c14'; g.fillRect(x, y + 14, 6, 40); g.fillRect(x + T - 6, y + 14, 6, 40); }); // Ola
-    face(40, '#cfa080', '#1e1e1e', '#2b1f15', (x, y) => { g.strokeStyle = '#222'; g.lineWidth = 2; g.strokeRect(x + 13, y + 22, 15, 10); g.strokeRect(x + 36, y + 22, 15, 10); g.fillRect(x + 28, y + 26, 8, 1); }); // Damian: glasses
-    face(41, '#c49474', '#8a8a8a', '#2a2a2a', (x, y) => { g.fillStyle = '#7a7a7a'; g.fillRect(x + 18, y + 40, 28, 5); }); // Kapitan: grey moustache
-    face(42, '#b89070', '#2a2a2a', '#1a1a1a', (x, y) => { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y + 36, T, 28); }); // enemy (balaclava lower)
+    face(37, '#d4a483', '#4a3a2a', '#3a2a1a', { beard: '#4a3a2a' }); // Marek
+    face(38, '#dcb595', '#8a4520', '#2f4a2a', { brow: '#6a3418' }); // Kuba
+    face(39, '#e0b8a0', '#2a1c14', '#3a5a6a', { longHair: true }); // Ola
+    face(40, '#cfa080', '#1e1e1e', '#2b1f15', { glasses: true }); // Damian
+    face(41, '#c49474', '#8a8a8a', '#2a2a2a', { moustache: '#7a7a7a', scar: true }); // Kapitan
+    face(42, '#b89070', '#2a2a2a', '#1a1a1a', { balaclava: true }); // enemy
     // 43 gas mask
     fill(43, '#2f3330'); { const [x, y] = at(43); g.fillStyle = '#9fb0a8'; g.beginPath(); g.arc(x + 20, y + 26, 8, 0, TAU); g.arc(x + 44, y + 26, 8, 0, TAU); g.fill(); g.fillStyle = '#1a1c1a'; g.fillRect(x + 24, y + 40, 16, 16); }
     // 44 chain-link fence (transparent holes)
@@ -602,8 +627,8 @@ class MeshBuilder {
     }
     const capB = prof[0], capT = prof[prof.length - 1];
     for (let i = 0; i < n; i++) {
-      if (capT[1] > 0.001) this.tri([0, capT[0], 0], P(capT[1], capT[0], i), P(capT[1], capT[0], i + 1), [0, 1, 0], [0.5, 0.5], [0, 0], [1, 0], 0, col);
-      if (capB[1] > 0.001) this.tri([0, capB[0], 0], P(capB[1], capB[0], i + 1), P(capB[1], capB[0], i), [0, -1, 0], [0.5, 0.5], [1, 1], [0, 1], 0, [0.6, 0.6, 0.6]);
+      if (capT[1] > 0.001) this.tri([0, capT[0], 0], P(capT[1], capT[0], i), P(capT[1], capT[0], i + 1), [0, 1, 0], [0.5, 0.02], [i / n, 0.02], [(i + 1) / n, 0.02], 0, col);
+      if (capB[1] > 0.001) this.tri([0, capB[0], 0], P(capB[1], capB[0], i + 1), P(capB[1], capB[0], i), [0, -1, 0], [0.5, 0.97], [(i + 1) / n, 0.97], [i / n, 0.97], 0, [0.6, 0.6, 0.6]);
     }
   }
   quad(tile, col) { this.face([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1], 1, 1, tile, col); }
@@ -625,7 +650,7 @@ const World = {
   mb: null, mesh: null, solids: [], props: [], actors: [], fx: [], lights: [], interact: [], triggers: [],
   env: null, player: null, time: 0, decals: [], grenades: [], tracers: [], shake: 0, flash: [1, 1, 1, 0], dyn: [],
   reset(env) {
-    this.mb = new MeshBuilder(); this.mesh = null; this.solids = []; this.props = []; this.actors = []; this.fx = [];
+    this.mbs = [new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder()]; this.mb = this.mbs[0]; this.mesh = null; this.meshes = []; this.solids = []; this.props = []; this.actors = []; this.fx = [];
     this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = [];
     this.env = Object.assign({ sun: [0.4, -0.8, 0.3], sunCol: [0.5, 0.5, 0.45], amb: [0.35, 0.35, 0.35], fog: [0.2, 0.22, 0.25], fogD: 0.02, sky: [0.2, 0.22, 0.25] }, env);
     const s = this.env.sun, l = Math.hypot(...s); this.env.sun = s.map(v => v / l);
@@ -634,11 +659,18 @@ const World = {
   // a solid textured box (collides, blocks bullets)
   box(x0, y0, z0, x1, y1, z1, tile, opt = {}) {
     if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0]; if (z0 > z1) [z0, z1] = [z1, z0];
-    this.mb.box(x0, y0, z0, x1, y1, z1, tile, opt.col || [1, 1, 1], opt.scale || 2, !!opt.unit, opt.faces || null, opt.top == null ? null : opt.top);
+    (opt._mb || this.mb).box(x0, y0, z0, x1, y1, z1, tile, opt.col || [1, 1, 1], opt.scale || 2, !!opt.unit, opt.faces || null, opt.top == null ? null : opt.top);
     if (opt.solid !== false) this.solids.push({ min: [x0, y0, z0], max: [x1, y1, z1], see: !!opt.see, tag: opt.tag || null });
   },
   // decoration only (no collision)
-  deco(x0, y0, z0, x1, y1, z1, tile, opt = {}) { this.box(x0, y0, z0, x1, y1, z1, tile, Object.assign({}, opt, { solid: false })); },
+  // decoration only (no collision). Thin things lying on the ground or stuck on walls go in their own
+  // layers, drawn with a depth offset so they never flicker against what they sit on.
+  deco(x0, y0, z0, x1, y1, z1, tile, opt = {}) {
+    const lo = Math.min(y0, y1), thinY = Math.abs(y1 - y0) < 0.07 && lo < 0.3, thin = Math.abs(x1 - x0) < 0.07 || Math.abs(z1 - z0) < 0.07;
+    let layer = opt.layer;
+    if (layer == null) layer = thinY ? ([TILE.concrete, TILE.mud, TILE.dirt, TILE.grass].includes(tile) ? 1 : tile === TILE.asphalt ? 2 : 3) : thin ? 3 : 0;
+    this.box(x0, y0, z0, x1, y1, z1, tile, Object.assign({}, opt, { solid: false, _mb: this.mbs[layer] }));
+  },
   // invisible blocker
   wall(x0, y0, z0, x1, y1, z1, see = true) { this.solids.push({ min: [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], max: [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], see }); },
   ground(x0, z0, x1, z1, tile, y = 0, scale = 4, col) {
@@ -659,7 +691,7 @@ const World = {
       if (i === 0) this.deco(x - w * 0.7, y - 0.4, z - w * 1.1, x + w * 0.7, y + hh - 0.2, z + w * 1.1, TILE.leaves, { scale: 2, col: tint });
     }
   },
-  build() { this.mesh = this.mb.upload(); },
+  build() { this.meshes = this.mbs.map(m => m.v.length ? m.upload() : null); this.mesh = this.meshes[0]; },
   // ---------- collision ----------
   // collide a vertical capsule-ish box (radius r, from feet y to y+h) and push out on X/Z, then Y
   moveBody(pos, vel, r, h, dt, stepH = 0.45) {
@@ -785,15 +817,20 @@ const World = {
   draw(cam) {
     const env = this.env;
     GL.begin(cam, env, this.lights.concat(env.lights || []));
+    const gl0 = GL.gl;
     if (this.mesh) GL.drawStatic(this.mesh);
+    for (let l = 1; l < 4; l++) if (this.meshes[l]) { gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-1.5 * l, -4 * l); GL.drawStatic(this.meshes[l]); }
+    gl0.disable(gl0.POLYGON_OFFSET_FILL);
     for (const d of this.dyn) if (d.draw) d.draw();
     for (const a of this.actors) a.draw();
     for (const g of this.grenades) GL.box(M4.chain(M4.T(g.p[0], g.p[1], g.p[2]), M4.RX(g.spin), M4.S(0.1, 0.13, 0.1)), TILE.helmet);
     // decals (scorch marks, bullet holes)
+    gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-6, -24);
     for (const d of this.decals) {
       if (d.hole) { GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s)), TILE.black, [0.3, 0.3, 0.3]); }
       else GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2, 0.02, d.s * 2)), TILE.black, [0.5, 0.5, 0.5], [1, 1], 0, 1);
     }
+    gl0.disable(gl0.POLYGON_OFFSET_FILL);
     // tracers as thin stretched boxes
     for (const t of this.tracers) {
       const dx = t.b[0] - t.a[0], dy = t.b[1] - t.a[1], dz = t.b[2] - t.a[2], L = Math.hypot(dx, dy, dz);
@@ -842,13 +879,12 @@ function drawHumanoid(h) {
   add(G.limb, M4.chain(tor, M4.T(0, 0.62, 0)), 0.1, 0.1, 0.1, TILE.skin, skin);
   // ---- head ----
   const hd = M4.chain(tor, M4.T(0, 0.79, 0));
-  add(G.head, hd, 0.24, 0.28, 0.25, TILE.skin, skin);
-  add(G.rbox, M4.chain(hd, M4.T(0, -0.005, -0.118)), 0.19, 0.24, 0.02, L.face == null ? TILE.face : L.face);
-  if (L.helmet !== false) { add(G.dome, M4.chain(hd, M4.T(0, 0.08, 0.01)), 0.31, 0.2, 0.33, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.0, 0.01)), 0.32, 0.03, 0.34, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); }
-  else if (L.beanie) add(G.dome, M4.chain(hd, M4.T(0, 0.08, 0.01)), 0.27, 0.19, 0.28, TILE.black, [0.6, 0.15, 0.15]);
-  else if (L.cap) { add(G.dome, M4.chain(hd, M4.T(0, 0.09, 0.01)), 0.27, 0.15, 0.28, L.cap, L.capCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.1, -0.15)), 0.2, 0.02, 0.1, L.cap, L.capCol || [1, 1, 1]); }
-  else add(G.dome, M4.chain(hd, M4.T(0, 0.075, 0.015)), 0.255, 0.16, 0.265, TILE.plain, L.hair || [0.25, 0.2, 0.15]);
-  if (L.mask) add(G.rbox, M4.chain(hd, M4.T(0, -0.04, -0.12)), 0.22, 0.17, 0.06, TILE.gasmask);
+  add(G.head, hd, 0.24, 0.28, 0.25, L.face == null ? TILE.face : L.face);
+  add(G.rbox, M4.chain(hd, M4.T(0, -0.03, -0.128)), 0.035, 0.05, 0.03, TILE.skin, skin); // nose
+  if (L.helmet !== false) { add(G.dome, M4.chain(hd, M4.T(0, 0.13, 0.012)), 0.31, 0.2, 0.33, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.045, 0.012)), 0.32, 0.03, 0.34, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); }
+  else if (L.beanie) add(G.dome, M4.chain(hd, M4.T(0, 0.115, 0.01)), 0.27, 0.19, 0.28, TILE.black, [0.6, 0.15, 0.15]);
+  else if (L.cap) { add(G.dome, M4.chain(hd, M4.T(0, 0.12, 0.01)), 0.27, 0.15, 0.28, L.cap, L.capCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.07, -0.15)), 0.2, 0.02, 0.1, L.cap, L.capCol || [1, 1, 1]); }
+  if (L.mask) add(G.rbox, M4.chain(hd, M4.T(0, -0.035, -0.12)), 0.22, 0.17, 0.06, TILE.gasmask);
   if (L.armband) add(G.limb, M4.chain(tor, M4.T(-0.27, 0.42, 0)), 0.13, 0.08, 0.14, TILE.plain, L.armband);
   if (L.flagPatch) add(G.rbox, M4.chain(tor, M4.T(-0.285, 0.47, 0)), 0.04, 0.07, 0.11, TILE.flag);
   // ---- arms ----
@@ -1239,7 +1275,14 @@ class Soldier {
     }
   }
   fireAt(T, tp, d) {
-    const me = this.headPos(); me[1] -= 0.2; this.muzzle = 1;
+    const me = this.headPos(); me[1] -= 0.2;
+    // only shoot at a part of the target that can actually be seen from the gun
+    const pl0 = World.player, pts = T === pl0 ? [pl0.eye(), pl0.center(), [pl0.pos[0], pl0.pos[1] + 0.5, pl0.pos[2]]] : [T.headPos(), T.center()];
+    const vis = pts.filter(q => World.canSee(me, q));
+    if (!vis.length) { this.burst = 0; this.fireCd = rand(0.3, 0.6); this.target = null; return; }
+    tp = vis[Math.floor(Math.random() * vis.length)];
+    const exposure = vis.length / pts.length;
+    this.muzzle = 1;
     Audio.shot('enemy', this.pos);
     World.addLight([me[0], me[1], me[2]], [1.4, 1, 0.5], 5, 0.06);
     const pl = World.player;
@@ -1248,9 +1291,9 @@ class Soldier {
       chance = 0.33 * DIFF[SET().difficulty].enemyAcc * this.acc * clamp(1.4 - d / 45, 0.25, 1.2);
       if (T === pl) { if (pl.crouch > 0.5) chance *= 0.7; if (Math.hypot(pl.vel[0], pl.vel[2]) > 5) chance *= 0.65; if (pl.lastHurt < 0.5) chance *= 0.6; }
     } else chance = 0.22 * this.acc;
-    const hit = Math.random() < chance;
+    const hit = Math.random() < chance * (0.45 + 0.55 * exposure);
     const miss = hit ? [0, 0, 0] : [rand(-1, 1) * 1.2, rand(-0.6, 0.9), rand(-1, 1) * 1.2];
-    const end = [tp[0] + miss[0], tp[1] + miss[1] - (hit ? 0.3 : 0), tp[2] + miss[2]];
+    const end = [tp[0] + miss[0], tp[1] + miss[1], tp[2] + miss[2]];
     World.tracer(me, end, this.team === 'enemy' ? [1, 0.7, 0.4] : [1, 0.9, 0.6]);
     if (hit) {
       if (T === pl) pl.damage(rand(9, 15), this.pos);
@@ -1997,8 +2040,8 @@ function buildCamp1() {
   W.ground(-120, -120, 120, 120, TILE.grass, 0, 5);
   W.deco(-3.5, 0.01, -14, 3.5, 0.03, 60, TILE.asphalt, { scale: 4, faces: { py: 1 } });
   W.deco(-16, 0.015, -18, 16, 0.035, 8, TILE.concrete, { scale: 3, faces: { py: 1 } });
-  W.deco(-40, 0.01, -21, -14, 0.03, -16, TILE.concrete, { scale: 3, faces: { py: 1 } });
-  W.deco(14, 0.01, -19, 40, 0.03, -15, TILE.concrete, { scale: 3, faces: { py: 1 } });
+  W.deco(-40, 0.01, -21, -14, 0.03, -16, TILE.concrete, { scale: 3, faces: { py: 1 }, layer: 2 });
+  W.deco(14, 0.01, -19, 40, 0.03, -15, TILE.concrete, { scale: 3, faces: { py: 1 }, layer: 2 });
   W.deco(-46, 0.01, 8, -12, 0.03, 44, TILE.mud, { scale: 3, faces: { py: 1 } });
   // perimeter fence with gate
   B.fence(-50, -50, 50, -50); B.fence(-50, -50, -50, 50); B.fence(50, -50, 50, 50);
@@ -2348,7 +2391,7 @@ function buildM1() {
 // the Kamiński farm, east of the road
 function buildFarm() {
   const W = World, x0 = 22, x1 = 30, z0 = -24, z1 = -16;
-  W.deco(3.2, 0.04, -20.8, 22, 0.06, -19.2, TILE.mud, { scale: 2, faces: { py: 1 } }); // track to the door
+  W.deco(3.2, 0.04, -20.8, 22, 0.06, -19.2, TILE.mud, { scale: 2, faces: { py: 1 }, layer: 2, col: [0.8, 0.75, 0.7] }); // track to the door
   W.deco(18, 0.04, -30, 38, 0.06, -10, TILE.mud, { scale: 3, faces: { py: 1 } });
   B.building(x0, z0, x1, z1, 2.8, TILE.plaster, { doors: [{ side: 'w', a: -20.8, b: -19.4 }], windows: [{ side: 'w', a: -23, b: -21.8, y0: 1, y1: 2 }, { side: 'w', a: -18.4, b: -17, y0: 1, y1: 2 }, { side: 'n', a: 25, b: 27, y0: 1, y1: 2 }], floor: TILE.wood, ceil: TILE.wood, roof: false });
   World.mb.slope([x0 - 0.5, 2.8, z1 + 0.5], [x1 + 0.5, 2.8, z1 + 0.5], [x1 + 0.5, 4.3, (z0 + z1) / 2], [x0 - 0.5, 4.3, (z0 + z1) / 2], TILE.rust, [0.8, 0.5, 0.45], 4, 2);

@@ -3,7 +3,7 @@ const World = {
   mb: null, mesh: null, solids: [], props: [], actors: [], fx: [], lights: [], interact: [], triggers: [],
   env: null, player: null, time: 0, decals: [], grenades: [], tracers: [], shake: 0, flash: [1, 1, 1, 0], dyn: [],
   reset(env) {
-    this.mb = new MeshBuilder(); this.mesh = null; this.solids = []; this.props = []; this.actors = []; this.fx = [];
+    this.mbs = [new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder()]; this.mb = this.mbs[0]; this.mesh = null; this.meshes = []; this.solids = []; this.props = []; this.actors = []; this.fx = [];
     this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = [];
     this.env = Object.assign({ sun: [0.4, -0.8, 0.3], sunCol: [0.5, 0.5, 0.45], amb: [0.35, 0.35, 0.35], fog: [0.2, 0.22, 0.25], fogD: 0.02, sky: [0.2, 0.22, 0.25] }, env);
     const s = this.env.sun, l = Math.hypot(...s); this.env.sun = s.map(v => v / l);
@@ -12,11 +12,18 @@ const World = {
   // a solid textured box (collides, blocks bullets)
   box(x0, y0, z0, x1, y1, z1, tile, opt = {}) {
     if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0]; if (z0 > z1) [z0, z1] = [z1, z0];
-    this.mb.box(x0, y0, z0, x1, y1, z1, tile, opt.col || [1, 1, 1], opt.scale || 2, !!opt.unit, opt.faces || null, opt.top == null ? null : opt.top);
+    (opt._mb || this.mb).box(x0, y0, z0, x1, y1, z1, tile, opt.col || [1, 1, 1], opt.scale || 2, !!opt.unit, opt.faces || null, opt.top == null ? null : opt.top);
     if (opt.solid !== false) this.solids.push({ min: [x0, y0, z0], max: [x1, y1, z1], see: !!opt.see, tag: opt.tag || null });
   },
   // decoration only (no collision)
-  deco(x0, y0, z0, x1, y1, z1, tile, opt = {}) { this.box(x0, y0, z0, x1, y1, z1, tile, Object.assign({}, opt, { solid: false })); },
+  // decoration only (no collision). Thin things lying on the ground or stuck on walls go in their own
+  // layers, drawn with a depth offset so they never flicker against what they sit on.
+  deco(x0, y0, z0, x1, y1, z1, tile, opt = {}) {
+    const lo = Math.min(y0, y1), thinY = Math.abs(y1 - y0) < 0.07 && lo < 0.3, thin = Math.abs(x1 - x0) < 0.07 || Math.abs(z1 - z0) < 0.07;
+    let layer = opt.layer;
+    if (layer == null) layer = thinY ? ([TILE.concrete, TILE.mud, TILE.dirt, TILE.grass].includes(tile) ? 1 : tile === TILE.asphalt ? 2 : 3) : thin ? 3 : 0;
+    this.box(x0, y0, z0, x1, y1, z1, tile, Object.assign({}, opt, { solid: false, _mb: this.mbs[layer] }));
+  },
   // invisible blocker
   wall(x0, y0, z0, x1, y1, z1, see = true) { this.solids.push({ min: [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], max: [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], see }); },
   ground(x0, z0, x1, z1, tile, y = 0, scale = 4, col) {
@@ -37,7 +44,7 @@ const World = {
       if (i === 0) this.deco(x - w * 0.7, y - 0.4, z - w * 1.1, x + w * 0.7, y + hh - 0.2, z + w * 1.1, TILE.leaves, { scale: 2, col: tint });
     }
   },
-  build() { this.mesh = this.mb.upload(); },
+  build() { this.meshes = this.mbs.map(m => m.v.length ? m.upload() : null); this.mesh = this.meshes[0]; },
   // ---------- collision ----------
   // collide a vertical capsule-ish box (radius r, from feet y to y+h) and push out on X/Z, then Y
   moveBody(pos, vel, r, h, dt, stepH = 0.45) {
@@ -163,15 +170,20 @@ const World = {
   draw(cam) {
     const env = this.env;
     GL.begin(cam, env, this.lights.concat(env.lights || []));
+    const gl0 = GL.gl;
     if (this.mesh) GL.drawStatic(this.mesh);
+    for (let l = 1; l < 4; l++) if (this.meshes[l]) { gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-1.5 * l, -4 * l); GL.drawStatic(this.meshes[l]); }
+    gl0.disable(gl0.POLYGON_OFFSET_FILL);
     for (const d of this.dyn) if (d.draw) d.draw();
     for (const a of this.actors) a.draw();
     for (const g of this.grenades) GL.box(M4.chain(M4.T(g.p[0], g.p[1], g.p[2]), M4.RX(g.spin), M4.S(0.1, 0.13, 0.1)), TILE.helmet);
     // decals (scorch marks, bullet holes)
+    gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-6, -24);
     for (const d of this.decals) {
       if (d.hole) { GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s)), TILE.black, [0.3, 0.3, 0.3]); }
       else GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2, 0.02, d.s * 2)), TILE.black, [0.5, 0.5, 0.5], [1, 1], 0, 1);
     }
+    gl0.disable(gl0.POLYGON_OFFSET_FILL);
     // tracers as thin stretched boxes
     for (const t of this.tracers) {
       const dx = t.b[0] - t.a[0], dy = t.b[1] - t.a[1], dz = t.b[2] - t.a[2], L = Math.hypot(dx, dy, dz);
@@ -220,13 +232,12 @@ function drawHumanoid(h) {
   add(G.limb, M4.chain(tor, M4.T(0, 0.62, 0)), 0.1, 0.1, 0.1, TILE.skin, skin);
   // ---- head ----
   const hd = M4.chain(tor, M4.T(0, 0.79, 0));
-  add(G.head, hd, 0.24, 0.28, 0.25, TILE.skin, skin);
-  add(G.rbox, M4.chain(hd, M4.T(0, -0.005, -0.118)), 0.19, 0.24, 0.02, L.face == null ? TILE.face : L.face);
-  if (L.helmet !== false) { add(G.dome, M4.chain(hd, M4.T(0, 0.08, 0.01)), 0.31, 0.2, 0.33, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.0, 0.01)), 0.32, 0.03, 0.34, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); }
-  else if (L.beanie) add(G.dome, M4.chain(hd, M4.T(0, 0.08, 0.01)), 0.27, 0.19, 0.28, TILE.black, [0.6, 0.15, 0.15]);
-  else if (L.cap) { add(G.dome, M4.chain(hd, M4.T(0, 0.09, 0.01)), 0.27, 0.15, 0.28, L.cap, L.capCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.1, -0.15)), 0.2, 0.02, 0.1, L.cap, L.capCol || [1, 1, 1]); }
-  else add(G.dome, M4.chain(hd, M4.T(0, 0.075, 0.015)), 0.255, 0.16, 0.265, TILE.plain, L.hair || [0.25, 0.2, 0.15]);
-  if (L.mask) add(G.rbox, M4.chain(hd, M4.T(0, -0.04, -0.12)), 0.22, 0.17, 0.06, TILE.gasmask);
+  add(G.head, hd, 0.24, 0.28, 0.25, L.face == null ? TILE.face : L.face);
+  add(G.rbox, M4.chain(hd, M4.T(0, -0.03, -0.128)), 0.035, 0.05, 0.03, TILE.skin, skin); // nose
+  if (L.helmet !== false) { add(G.dome, M4.chain(hd, M4.T(0, 0.13, 0.012)), 0.31, 0.2, 0.33, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.045, 0.012)), 0.32, 0.03, 0.34, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]); }
+  else if (L.beanie) add(G.dome, M4.chain(hd, M4.T(0, 0.115, 0.01)), 0.27, 0.19, 0.28, TILE.black, [0.6, 0.15, 0.15]);
+  else if (L.cap) { add(G.dome, M4.chain(hd, M4.T(0, 0.12, 0.01)), 0.27, 0.15, 0.28, L.cap, L.capCol || [1, 1, 1]); add(G.rbox, M4.chain(hd, M4.T(0, 0.07, -0.15)), 0.2, 0.02, 0.1, L.cap, L.capCol || [1, 1, 1]); }
+  if (L.mask) add(G.rbox, M4.chain(hd, M4.T(0, -0.035, -0.12)), 0.22, 0.17, 0.06, TILE.gasmask);
   if (L.armband) add(G.limb, M4.chain(tor, M4.T(-0.27, 0.42, 0)), 0.13, 0.08, 0.14, TILE.plain, L.armband);
   if (L.flagPatch) add(G.rbox, M4.chain(tor, M4.T(-0.285, 0.47, 0)), 0.04, 0.07, 0.11, TILE.flag);
   // ---- arms ----

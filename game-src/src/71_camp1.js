@@ -9,8 +9,8 @@ function buildCamp1() {
   W.ground(-120, -120, 120, 120, TILE.grass, 0, 5);
   W.deco(-3.5, 0.01, -14, 3.5, 0.03, 60, TILE.asphalt, { scale: 4, faces: { py: 1 } });
   W.deco(-16, 0.015, -18, 16, 0.035, 8, TILE.concrete, { scale: 3, faces: { py: 1 } });
-  W.deco(-40, 0.01, -21, -14, 0.03, -16, TILE.concrete, { scale: 3, faces: { py: 1 } });
-  W.deco(14, 0.01, -19, 40, 0.03, -15, TILE.concrete, { scale: 3, faces: { py: 1 } });
+  W.deco(-40, 0.01, -21, -14, 0.03, -16, TILE.concrete, { scale: 3, faces: { py: 1 }, layer: 2 });
+  W.deco(14, 0.01, -19, 40, 0.03, -15, TILE.concrete, { scale: 3, faces: { py: 1 }, layer: 2 });
   W.deco(-46, 0.01, 8, -12, 0.03, 44, TILE.mud, { scale: 3, faces: { py: 1 } });
   // perimeter fence with gate
   B.fence(-50, -50, 50, -50); B.fence(-50, -50, -50, 50); B.fence(50, -50, 50, 50);

@@ -143,15 +143,40 @@ const GL = {
     const speck = (id, cols, n, sz = 1) => { const [x, y] = at(id); for (let i = 0; i < n; i++) { g.fillStyle = cols[Math.floor(R() * cols.length)]; g.fillRect(x + Math.floor(R() * T), y + Math.floor(R() * T), sz, sz); } };
     const blobs = (id, cols, n, mn, mx) => { const [x, y] = at(id); for (let i = 0; i < n; i++) { g.fillStyle = cols[Math.floor(R() * cols.length)]; const w = mn + R() * (mx - mn), h = mn + R() * (mx - mn) * 0.7, px = R() * T, py = R() * T; for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) { g.save(); g.beginPath(); g.rect(x, y, T, T); g.clip(); g.beginPath(); g.ellipse(x + px + ox, y + py + oy, w / 2, h / 2, R() * 3, 0, TAU); g.fill(); g.restore(); } } };
     const lines = (id, col, step, vertical, w = 1) => { const [x, y] = at(id); g.fillStyle = col; for (let i = 0; i < T; i += step) vertical ? g.fillRect(x + i, y, w, T) : g.fillRect(x, y + i, T, w); };
-    const face = (id, skin, hair, eyes, extra) => {
-      fill(id, skin); speck(id, ['rgba(0,0,0,0.06)', 'rgba(255,255,255,0.05)'], 300, 2);
-      const [x, y] = at(id); g.fillStyle = hair; g.fillRect(x, y, T, 14); g.fillRect(x, y, 6, 26); g.fillRect(x + T - 6, y, 6, 26);
-      g.fillStyle = '#f4f0e8'; g.fillRect(x + 15, y + 25, 11, 6); g.fillRect(x + 38, y + 25, 11, 6);
-      g.fillStyle = eyes; g.fillRect(x + 18, y + 25, 6, 6); g.fillRect(x + 41, y + 25, 6, 6);
-      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x + 14, y + 21, 13, 3); g.fillRect(x + 37, y + 21, 13, 3);
-      g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x + 29, y + 30, 6, 12);
-      g.fillStyle = 'rgba(110,40,40,0.6)'; g.fillRect(x + 22, y + 47, 20, 4);
-      if (extra) extra(x, y);
+    // a face that wraps round a whole head: front in the middle of the tile, ears at the sides, hair round the back
+    const face = (id, skin, hair, eyes, o = {}) => {
+      const [x, y] = at(id); g.fillStyle = skin; g.fillRect(x, y, T, T);
+      g.fillStyle = 'rgba(0,0,0,0.13)'; g.fillRect(x, y, 14, T); g.fillRect(x + 50, y, 14, T); // sides in shadow
+      speck(id, ['rgba(0,0,0,0.05)', 'rgba(255,255,255,0.05)'], 160, 2);
+      g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x + 20, y + 54, 24, 10); // jaw shadow
+      // ears
+      g.fillStyle = skin; g.fillRect(x + 13, y + 30, 4, 11); g.fillRect(x + 47, y + 30, 4, 11);
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 14, y + 32, 2, 7); g.fillRect(x + 48, y + 32, 2, 7);
+      // hair: top, back and sides
+      g.fillStyle = hair; g.fillRect(x, y, T, o.bald ? 8 : 18);
+      if (!o.bald) { g.fillRect(x, y, 13, o.longHair ? 62 : 40); g.fillRect(x + 51, y, 13, o.longHair ? 62 : 40); g.fillRect(x + 13, y, 6, o.longHair ? 50 : 24); g.fillRect(x + 45, y, 6, o.longHair ? 50 : 24); }
+      g.fillRect(x + 21, y + 18, 22, 2); // hairline
+      g.save(); g.translate(0, 8);
+      // eye sockets, eyes, brows (big and bold so they read at low resolution)
+      g.fillStyle = 'rgba(60,30,20,0.22)'; g.fillRect(x + 20, y + 20, 11, 9); g.fillRect(x + 33, y + 20, 11, 9);
+      g.fillStyle = '#f3eee6'; g.fillRect(x + 21, y + 22, 9, 5); g.fillRect(x + 34, y + 22, 9, 5);
+      g.fillStyle = eyes; g.fillRect(x + 24, y + 22, 4, 5); g.fillRect(x + 36, y + 22, 4, 5);
+      g.fillStyle = '#0d0d0d'; g.fillRect(x + 25, y + 23, 2, 3); g.fillRect(x + 37, y + 23, 2, 3);
+      g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillRect(x + 25, y + 23, 1, 1); g.fillRect(x + 37, y + 23, 1, 1);
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x + 21, y + 21, 9, 1); g.fillRect(x + 34, y + 21, 9, 1);
+      g.fillStyle = o.brow || hair; g.fillRect(x + 20, y + 17, 11, 3); g.fillRect(x + 33, y + 17, 11, 3);
+      // nose, cheeks and mouth
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x + 29, y + 25, 2, 9); g.fillRect(x + 28, y + 33, 8, 2);
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(x + 31, y + 25, 2, 8);
+      g.fillStyle = 'rgba(200,90,80,0.18)'; g.fillRect(x + 20, y + 30, 6, 4); g.fillRect(x + 38, y + 30, 6, 4);
+      g.fillStyle = '#7a3a34'; g.fillRect(x + 26, y + 38, 12, 3); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x + 26, y + 38, 12, 1);
+      g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x + 28, y + 42, 8, 2);
+      if (o.beard) { g.fillStyle = o.beard; g.fillRect(x + 17, y + 33, 30, 24); g.fillRect(x + 19, y + 57, 26, 4); g.fillStyle = '#6a3028'; g.fillRect(x + 26, y + 39, 12, 2); }
+      if (o.moustache) { g.fillStyle = o.moustache; g.fillRect(x + 24, y + 35, 16, 3); }
+      if (o.glasses) { g.strokeStyle = '#1a1a1a'; g.lineWidth = 1; g.lineWidth = 2; g.strokeRect(x + 20, y + 21, 11, 7); g.strokeRect(x + 33, y + 21, 11, 7); g.fillStyle = '#1a1a1a'; g.fillRect(x + 31, y + 23, 2, 1); g.fillRect(x + 14, y + 23, 6, 1); g.fillRect(x + 44, y + 23, 6, 1); }
+      g.restore();
+      if (o.balaclava) { g.fillStyle = '#26282a'; g.fillRect(x, y, T, 24); g.fillRect(x, y + 37, T, 27); g.fillRect(x, y, 21, T); g.fillRect(x + 43, y, 21, T); speck(id, ['rgba(255,255,255,0.04)'], 80, 2); }
+      if (o.scar) { g.fillStyle = 'rgba(150,70,70,0.6)'; g.fillRect(x + 39, y + 30, 1, 9); }
     };
     // 0 concrete
     fill(0, '#7d7a72'); speck(0, ['#6c6962', '#8e8b83', '#5f5c56'], 900, 2); blobs(0, ['rgba(40,40,30,0.18)'], 6, 10, 30);
@@ -180,7 +205,7 @@ const GL = {
     // 12 water
     fill(12, '#1d2b30'); speck(12, ['#243940', '#18252a', '#2f4a52'], 600, 2);
     // 13 Tony's face: fair skin, light blond hair, light eyes
-    face(13, '#e2bc9e', '#d9c27c', '#6d8aa0');
+    face(13, '#e2bc9e', '#d9c27c', '#6d8aa0', { brow: '#b89a5a' });
     // 14 generic face
     face(14, '#c99a78', '#3a2c20', '#3b2b1d');
     // 15 plain white
@@ -228,12 +253,12 @@ const GL = {
     // 36 poster
     fill(36, '#d9cfa8'); { const [x, y] = at(36); g.fillStyle = '#c8102e'; g.fillRect(x + 4, y + 4, T - 8, 18); g.fillStyle = '#fff'; g.font = 'bold 8px sans-serif'; g.fillText('WOJSKO', x + 14, y + 16); g.fillStyle = '#3b4430'; g.fillRect(x + 16, y + 26, 32, 30); g.fillStyle = '#222'; g.font = '6px sans-serif'; g.fillText('BRONIMY POLSKI', x + 6, y + 62); }
     // 37-41 squad faces
-    face(37, '#d4a483', '#5a4632', '#3a2a1a', (x, y) => { g.fillStyle = '#5a4632'; g.fillRect(x + 10, y + 40, 44, 22); g.fillStyle = 'rgba(110,40,40,0.6)'; g.fillRect(x + 22, y + 46, 20, 3); }); // Marek: big beard
-    face(38, '#dcb595', '#7a3e1c', '#2f4a2a'); // Kuba: ginger-brown hair
-    face(39, '#e0b8a0', '#2a1c14', '#3a5a6a', (x, y) => { g.fillStyle = '#2a1c14'; g.fillRect(x, y + 14, 6, 40); g.fillRect(x + T - 6, y + 14, 6, 40); }); // Ola
-    face(40, '#cfa080', '#1e1e1e', '#2b1f15', (x, y) => { g.strokeStyle = '#222'; g.lineWidth = 2; g.strokeRect(x + 13, y + 22, 15, 10); g.strokeRect(x + 36, y + 22, 15, 10); g.fillRect(x + 28, y + 26, 8, 1); }); // Damian: glasses
-    face(41, '#c49474', '#8a8a8a', '#2a2a2a', (x, y) => { g.fillStyle = '#7a7a7a'; g.fillRect(x + 18, y + 40, 28, 5); }); // Kapitan: grey moustache
-    face(42, '#b89070', '#2a2a2a', '#1a1a1a', (x, y) => { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y + 36, T, 28); }); // enemy (balaclava lower)
+    face(37, '#d4a483', '#4a3a2a', '#3a2a1a', { beard: '#4a3a2a' }); // Marek
+    face(38, '#dcb595', '#8a4520', '#2f4a2a', { brow: '#6a3418' }); // Kuba
+    face(39, '#e0b8a0', '#2a1c14', '#3a5a6a', { longHair: true }); // Ola
+    face(40, '#cfa080', '#1e1e1e', '#2b1f15', { glasses: true }); // Damian
+    face(41, '#c49474', '#8a8a8a', '#2a2a2a', { moustache: '#7a7a7a', scar: true }); // Kapitan
+    face(42, '#b89070', '#2a2a2a', '#1a1a1a', { balaclava: true }); // enemy
     // 43 gas mask
     fill(43, '#2f3330'); { const [x, y] = at(43); g.fillStyle = '#9fb0a8'; g.beginPath(); g.arc(x + 20, y + 26, 8, 0, TAU); g.arc(x + 44, y + 26, 8, 0, TAU); g.fill(); g.fillStyle = '#1a1c1a'; g.fillRect(x + 24, y + 40, 16, 16); }
     // 44 chain-link fence (transparent holes)
@@ -405,8 +430,8 @@ class MeshBuilder {
     }
     const capB = prof[0], capT = prof[prof.length - 1];
     for (let i = 0; i < n; i++) {
-      if (capT[1] > 0.001) this.tri([0, capT[0], 0], P(capT[1], capT[0], i), P(capT[1], capT[0], i + 1), [0, 1, 0], [0.5, 0.5], [0, 0], [1, 0], 0, col);
-      if (capB[1] > 0.001) this.tri([0, capB[0], 0], P(capB[1], capB[0], i + 1), P(capB[1], capB[0], i), [0, -1, 0], [0.5, 0.5], [1, 1], [0, 1], 0, [0.6, 0.6, 0.6]);
+      if (capT[1] > 0.001) this.tri([0, capT[0], 0], P(capT[1], capT[0], i), P(capT[1], capT[0], i + 1), [0, 1, 0], [0.5, 0.02], [i / n, 0.02], [(i + 1) / n, 0.02], 0, col);
+      if (capB[1] > 0.001) this.tri([0, capB[0], 0], P(capB[1], capB[0], i + 1), P(capB[1], capB[0], i), [0, -1, 0], [0.5, 0.97], [(i + 1) / n, 0.97], [i / n, 0.97], 0, [0.6, 0.6, 0.6]);
     }
   }
   quad(tile, col) { this.face([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1], 1, 1, tile, col); }

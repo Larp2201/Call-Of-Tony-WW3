@@ -1,0 +1,2488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Call of Tony: WW3</title>
+<style>
+html,body{margin:0;padding:0;background:#000;width:100%;height:100%;overflow:hidden;position:fixed;inset:0;
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none;cursor:default}
+canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none}
+#c{image-rendering:pixelated;image-rendering:crisp-edges}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="h"></canvas>
+<script>
+"use strict";
+// ================= CORE: maths, save data, settings, audio =================
+const PI = Math.PI, TAU = PI * 2;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
+const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; };
+
+const M4 = {
+  ident() { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; },
+  mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
+  persp(fy, asp, n, f) { const t = 1 / Math.tan(fy / 2), m = new Float32Array(16); m[0] = t / asp; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f); return m; },
+  T(x, y, z) { const m = M4.ident(); m[12] = x; m[13] = y; m[14] = z; return m; },
+  S(x, y = x, z = x) { const m = M4.ident(); m[0] = x; m[5] = y; m[10] = z; return m; },
+  RX(a) { const m = M4.ident(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; },
+  RY(a) { const m = M4.ident(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; },
+  RZ(a) { const m = M4.ident(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; },
+  chain(...ms) { let o = ms[0]; for (let i = 1; i < ms.length; i++) o = M4.mul(o, ms[i]); return o; },
+  apply(m, x, y, z) { return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]; },
+  // camera view from position + yaw + pitch (yaw 0 looks toward -Z)
+  view(x, y, z, yaw, pitch, roll = 0) { return M4.chain(M4.RZ(-roll), M4.RX(-pitch), M4.RY(-yaw), M4.T(-x, -y, -z)); },
+  lookAt(e, t) { const dx = t[0] - e[0], dy = t[1] - e[1], dz = t[2] - e[2]; const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz)); return { yaw, pitch }; }
+};
+// direction vector for yaw/pitch
+const dirOf = (yaw, pitch) => [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+
+// ---------- save data (trophies, progress, settings) ----------
+const SAVE_KEY = 'callOfTony.save.v1';
+const Save = {
+  data: null,
+  defaults() {
+    return {
+      trophies: {}, gold: {}, progress: { act: 1, mission: 0, campDone: {} },
+      settings: { master: 0.8, sfx: 1, ambience: 0.7, sens: 1, invert: false, fov: 70, quality: 1, filter: true, subtitles: true, aimAssist: true, difficulty: 1, shake: 1, touchSize: 1 },
+      stats: { kills: 0, headshots: 0, deaths: 0 }
+    };
+  },
+  load() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
+    const def = this.defaults();
+    if (!d) d = def;
+    for (const k in def) if (d[k] === undefined) d[k] = def[k];
+    for (const k in def.settings) if (d.settings[k] === undefined) d.settings[k] = def.settings[k];
+    for (const k in def.progress) if (d.progress[k] === undefined) d.progress[k] = def.progress[k];
+    this.data = d; return d;
+  },
+  write() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.data)); } catch (e) { } }
+};
+Save.load();
+const SET = () => Save.data.settings;
+
+// ---------- audio: everything is synthesised, no sound files ----------
+const Audio = {
+  ctx: null, master: null, sfx: null, amb: null, noiseBuf: null, ambNodes: [],
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain(); this.master.connect(this.ctx.destination);
+      this.sfx = this.ctx.createGain(); this.sfx.connect(this.master);
+      this.amb = this.ctx.createGain(); this.amb.connect(this.master);
+      const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuf = b; this.applyVolumes();
+    } catch (e) { this.ctx = null; }
+  },
+  applyVolumes() { if (!this.ctx) return; const s = SET(); this.master.gain.value = s.master; this.sfx.gain.value = s.sfx; this.amb.gain.value = s.ambience * 0.6; },
+  // distance attenuation for a world position
+  att(pos) { if (!pos || !World.player) return 1; const d = dist3(pos, World.player.eye()); return clamp(1.2 / (1 + d * 0.08), 0, 1); },
+  noise(dur, freq, q, vol, type = 'lowpass', pos = null, decay = 0.9, dest = null) {
+    if (!this.ctx) return; const c = this.ctx, t = c.currentTime, v = vol * this.att(pos); if (v < 0.005) return;
+    const s = c.createBufferSource(); s.buffer = this.noiseBuf; s.playbackRate.value = rand(0.8, 1.2);
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur * decay + 0.01);
+    s.connect(f); f.connect(g); g.connect(dest || this.sfx); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  },
+  tone(freq, dur, vol, type = 'sine', slide = 0, pos = null, delay = 0) {
+    if (!this.ctx) return; const c = this.ctx, t = c.currentTime + delay, v = vol * this.att(pos); if (v < 0.005) return;
+    const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + dur + 0.05);
+  },
+  shot(kind, pos) {
+    const k = { ar: [2400, 0.5, 0.18], smg: [3000, 0.42, 0.12], shotgun: [1500, 0.75, 0.3], pistol: [2800, 0.4, 0.14], enemy: [2000, 0.45, 0.18], tank: [300, 1, 1.4] }[kind] || [2400, 0.5, 0.18];
+    this.noise(k[2], k[0], 0.7, k[1], 'lowpass', pos);
+    this.tone(kind === 'tank' ? 60 : 140, k[2] * 0.9, k[1] * 0.8, 'triangle', -80, pos);
+    this.noise(k[2] * 2.5, 600, 0.5, k[1] * 0.18, 'bandpass', pos); // tail / echo
+  },
+  boom(pos, big = 1) { this.noise(1.6 * big, 380, 0.6, 0.9 * big, 'lowpass', pos, 0.95); this.tone(55, 1.1 * big, 0.9 * big, 'sine', -30, pos); this.noise(0.25, 3000, 0.5, 0.4 * big, 'lowpass', pos); },
+  distantBoom() { this.noise(2.2, 160, 0.8, 0.35, 'lowpass', null, 0.97); this.tone(40, 1.6, 0.25, 'sine', -15); },
+  click() { this.tone(1800, 0.03, 0.15, 'square'); },
+  reload(step) { this.noise(0.06, step ? 2500 : 1400, 4, 0.35, 'bandpass'); this.tone(step ? 900 : 500, 0.04, 0.12, 'square'); },
+  empty() { this.tone(2200, 0.02, 0.2, 'square'); },
+  hit() { this.tone(1400, 0.05, 0.18, 'square', -600); },
+  hurt() { this.noise(0.25, 500, 1, 0.4, 'lowpass'); this.tone(120, 0.2, 0.25, 'sawtooth', -60); },
+  step(pos, soft) { this.noise(0.07, soft ? 500 : 900, 1.2, soft ? 0.06 : 0.12, 'lowpass', pos); },
+  radio() { this.noise(0.12, 2500, 3, 0.12, 'bandpass'); this.tone(1200, 0.06, 0.08, 'square', 0, null, 0.02); },
+  ui() { this.tone(660, 0.05, 0.12, 'square'); this.tone(990, 0.06, 0.08, 'square', 0, null, 0.04); },
+  trophy() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.35, 0.16, 'triangle', 0, null, i * 0.09)); },
+  rip() { this.noise(0.35, 3500, 0.8, 0.4, 'highpass'); this.noise(0.25, 1200, 1, 0.3, 'bandpass'); },
+  pickup() { this.tone(880, 0.08, 0.15, 'square'); this.tone(1320, 0.12, 0.12, 'square', 0, null, 0.07); },
+  // looping ambience: wind (+ crickets at night)
+  startAmbience(kind) {
+    this.stopAmbience(); if (!this.ctx) return; const c = this.ctx;
+    const s = c.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = kind === 'indoor' ? 180 : 420;
+    const g = c.createGain(); g.gain.value = kind === 'indoor' ? 0.25 : 0.5;
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.13; const lg = c.createGain(); lg.gain.value = 160; lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+    s.connect(f); f.connect(g); g.connect(this.amb); s.start();
+    this.ambNodes.push(s, lfo);
+    if (kind === 'night') {
+      const o = c.createOscillator(); o.frequency.value = 4400; const cg = c.createGain(); cg.gain.value = 0;
+      const tr = c.createOscillator(); tr.type = 'square'; tr.frequency.value = 22; const tg = c.createGain(); tg.gain.value = 0.012;
+      tr.connect(tg); tg.connect(cg.gain); o.connect(cg); cg.connect(this.amb); o.start(); tr.start(); this.ambNodes.push(o, tr);
+    }
+  },
+  stopAmbience() { for (const n of this.ambNodes) try { n.stop(); } catch (e) { } this.ambNodes = []; }
+};
+
+// ---------- input: keyboard + mouse, touch and gamepad ----------
+const Input = {
+  keys: {}, pressed: {}, mouse: { dx: 0, dy: 0, left: false, right: false, leftPressed: false }, locked: false,
+  touch: false, gp: null, gpPrev: {},
+  // virtual controls filled from touch / gamepad each frame
+  v: { mx: 0, my: 0, lx: 0, ly: 0, fire: false, aim: false, sprint: false },
+  init(cv) {
+    addEventListener('keydown', e => {
+      if (!this.keys[e.code]) this.pressed[e.code] = true; this.keys[e.code] = true; Audio.init();
+      if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+    });
+    addEventListener('keyup', e => { this.keys[e.code] = false; });
+    addEventListener('blur', () => { this.keys = {}; this.mouse.left = this.mouse.right = false; });
+    cv.addEventListener('mousedown', e => {
+      Audio.init(); if (this.touch) return;
+      if (e.button === 0) { this.mouse.left = true; this.mouse.leftPressed = true; }
+      if (e.button === 2) this.mouse.right = true;
+      UI.click(e.clientX, e.clientY);
+      if (Game.state === 'play' && !this.locked && cv.requestPointerLock) { try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (err) { } }
+    });
+    addEventListener('mouseup', e => { if (e.button === 0) this.mouse.left = false; if (e.button === 2) this.mouse.right = false; });
+    addEventListener('mousemove', e => {
+      UI.mx = e.clientX; UI.my = e.clientY;
+      if (this.locked) { this.mouse.dx += e.movementX; this.mouse.dy += e.movementY; }
+    });
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('wheel', e => { if (Game.state === 'play') this.pressed.Wheel = true; UI.wheel(e.deltaY); }, { passive: true });
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked; this.locked = document.pointerLockElement === cv;
+      if (was && !this.locked && Game.state === 'play' && !this.touch) Game.pause();
+    });
+    Touch.init(cv);
+  },
+  key(c) { return !!this.keys[c]; },
+  hit(c) { return !!this.pressed[c]; },
+  pollGamepad() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : []; let gp = null;
+    for (const p of pads) if (p && p.connected) { gp = p; break; }
+    this.gp = gp; if (!gp) return;
+    const dz = v => Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82;
+    const b = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    this.v.lx += dz(gp.axes[0] || 0); this.v.ly += dz(gp.axes[1] || 0);
+    const rx = dz(gp.axes[2] || 0), ry = dz(gp.axes[3] || 0);
+    this.v.mx += rx * Math.abs(rx) * 14; this.v.my += ry * Math.abs(ry) * 10;
+    if (b(7)) this.v.fire = true; if (b(6)) this.v.aim = true; if (b(10)) this.v.sprint = true;
+    const map = { 0: 'Space', 1: 'KeyC', 2: 'KeyR', 3: 'KeyQ', 5: 'KeyG', 4: 'KeyF', 9: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 11: 'KeyV' };
+    for (const i in map) { const now = b(+i); if (now && !this.gpPrev[i]) { this.pressed[map[i]] = true; if (+i === 2) this.pressed.UseAlt = true; if (+i === 0) this.pressed.Confirm = true; if (+i === 1) this.pressed.Back = true; } this.gpPrev[i] = now; }
+    if (Math.abs(gp.axes[1] || 0) > 0.6) { const d = (gp.axes[1] > 0) ? 'ArrowDown' : 'ArrowUp'; if (!this.gpPrev.ax) this.pressed[d] = true; this.gpPrev.ax = true; } else this.gpPrev.ax = false;
+    UI.usingPad = true;
+  },
+  endFrame() { this.pressed = {}; this.mouse.dx = this.mouse.dy = 0; this.mouse.leftPressed = false; this.v = { mx: 0, my: 0, lx: 0, ly: 0, fire: false, aim: false, sprint: false }; }
+};
+
+// ================= RENDERER: low-res PS2-style WebGL =================
+// The scene is drawn into a small framebuffer, then scaled up with chunky pixels,
+// film grain, a gritty colour grade and a vignette.
+const TILE = {
+  concrete: 0, grass: 1, dirt: 2, wood: 3, metal: 4, brick: 5, camo: 6, skin: 7,
+  cloth: 8, asphalt: 9, canvas: 10, corrugated: 11, water: 12, faceTony: 13, face: 14, plain: 15,
+  bark: 16, leaves: 17, map: 18, saturn: 19, masa: 20, gold: 21, window: 22, crate: 23,
+  sandbag: 24, tv: 25, flag: 26, greycamo: 27, target: 28, black: 29, helmet: 30, sign: 31,
+  floor: 32, plaster: 33, tile: 34, mattress: 35, poster: 36, faceMarek: 37, faceKuba: 38, faceOla: 39,
+  faceDamian: 40, faceKapitan: 41, faceEnemy: 42, gasmask: 43, fence: 44, rust: 45, roof: 46, mud: 47,
+  stencil: 48, tyre: 49, glow: 50, sky: 51, paper: 52, bunk: 53, controller: 54
+};
+const ATLAS_N = 8, ATLAS_T = 64; // 8x8 tiles of 64px
+
+const VS = `
+attribute vec3 aP; attribute vec3 aN; attribute vec2 aU; attribute vec2 aT; attribute vec3 aC;
+uniform mat4 uVP; uniform mat4 uM; uniform vec2 uTileOff; uniform vec2 uUVS; uniform vec2 uSnap;
+varying vec3 vW; varying vec3 vN; varying vec2 vU; varying vec2 vT; varying vec3 vC;
+void main() {
+  vec4 w = uM * vec4(aP, 1.0); vW = w.xyz; vN = normalize((uM * vec4(aN, 0.0)).xyz);
+  vU = aU * uUVS; vT = aT + uTileOff; vC = aC;
+  vec4 p = uVP * w;
+  if (uSnap.x > 0.0 && p.w > 0.05) { vec2 s = uSnap; p.xy = floor(p.xy / p.w * s + 0.5) / s * p.w; }
+  gl_Position = p;
+}`;
+const FS = `
+precision mediump float;
+uniform sampler2D uD;
+uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uEye;
+uniform vec3 uLP[6]; uniform vec4 uLC[6];
+uniform vec3 uFog; uniform float uFogD; uniform vec4 uCol; uniform float uEmit;
+varying vec3 vW; varying vec3 vN; varying vec2 vU; varying vec2 vT; varying vec3 vC;
+void main() {
+  vec2 uv = (vT + 0.03 + fract(vU) * 0.94) / 8.0;
+  vec4 t = texture2D(uD, uv);
+  if (t.a < 0.5) discard;
+  vec3 base = t.rgb * vC * uCol.rgb;
+  vec3 N = normalize(vN);
+  vec3 light = uAmb + uSunCol * max(dot(N, -uSunDir), 0.0);
+  for (int i = 0; i < 6; i++) {
+    vec3 L = uLP[i] - vW; float d = length(L);
+    float a = clamp(1.0 - d / max(uLC[i].a, 0.001), 0.0, 1.0);
+    light += uLC[i].rgb * a * a * (max(dot(N, L / max(d, 0.001)), 0.0) * 0.8 + 0.2);
+  }
+  vec3 col = mix(base * light, base * 1.6, uEmit);
+  float dist = length(uEye - vW);
+  float fog = 1.0 - exp(-uFogD * dist);
+  col = mix(col, uFog, clamp(fog * (1.0 - uEmit * 0.85), 0.0, 1.0));
+  gl_FragColor = vec4(col, uCol.a);
+}`;
+const VS_POST = `attribute vec2 aP; varying vec2 vU; void main(){ vU = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }`;
+const FS_POST = `
+precision mediump float;
+uniform sampler2D uS; uniform float uTime; uniform float uFilter; uniform vec4 uFlash; uniform vec2 uRes; uniform float uHurt; uniform float uBlack;
+varying vec2 vU;
+float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime * 7.0) * 43758.5453); }
+void main(){
+  vec3 c = texture2D(uS, vU).rgb;
+  if (uFilter > 0.5) {
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(l), c, 0.72);                        // washed-out war colours
+    c = (c - 0.5) * 1.12 + 0.5;                       // contrast
+    c *= vec3(1.03, 1.0, 0.9);                        // warm-green tint
+    c += (h(floor(vU * uRes)) - 0.5) * 0.07;          // film grain
+    float sl = mod(floor(vU.y * uRes.y), 2.0); c *= 0.94 + sl * 0.06; // faint scanlines
+  }
+  vec2 q = vU - 0.5; float vig = 1.0 - dot(q, q) * (uFilter > 0.5 ? 1.3 : 0.6);
+  c *= vig;
+  // CoD-style damage: red edges
+  float edge = smoothstep(0.15, 0.75, length(q * vec2(1.2, 1.0)) * 1.4);
+  c = mix(c, vec3(0.45, 0.0, 0.0), uHurt * edge * 0.85);
+  c = mix(c, uFlash.rgb, uFlash.a);
+  c *= 1.0 - uBlack;
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+const GL = {
+  cv: null, gl: null, ok: false, prog: null, post: null, U: {}, PU: {}, fbo: null, tex: null, depth: null, atlas: null,
+  w: 480, h: 270, cube: null, quadBuf: null, time: 0, statics: [],
+  init() {
+    this.cv = document.getElementById('c');
+    const gl = this.cv.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }) || this.cv.getContext('experimental-webgl');
+    if (!gl) { this.ok = false; return; }
+    this.gl = gl; this.ok = true;
+    this.prog = this.program(VS, FS); this.post = this.program(VS_POST, FS_POST);
+    for (const n of ['uVP', 'uM', 'uTileOff', 'uUVS', 'uSnap', 'uD', 'uSunDir', 'uSunCol', 'uAmb', 'uEye', 'uLP', 'uLC', 'uFog', 'uFogD', 'uCol', 'uEmit']) this.U[n] = gl.getUniformLocation(this.prog, n);
+    for (const n of ['uS', 'uTime', 'uFilter', 'uFlash', 'uRes', 'uHurt', 'uBlack']) this.PU[n] = gl.getUniformLocation(this.post, n);
+    this.attr = { aP: gl.getAttribLocation(this.prog, 'aP'), aN: gl.getAttribLocation(this.prog, 'aN'), aU: gl.getAttribLocation(this.prog, 'aU'), aT: gl.getAttribLocation(this.prog, 'aT'), aC: gl.getAttribLocation(this.prog, 'aC') };
+    this.atlas = this.makeAtlas();
+    const mb = new MeshBuilder(); mb.box(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0, [1, 1, 1], 1, true); this.cube = mb.upload();
+    const mq = new MeshBuilder(); mq.quad(0, [1, 1, 1]); this.quad = mq.upload();
+    this.quadBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    this.resize();
+  },
+  program(vs, fs) {
+    const gl = this.gl, mk = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh)); return sh; };
+    const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(p)); return p;
+  },
+  resize() {
+    if (!this.ok) return; const gl = this.gl;
+    const dpr = Math.min(devicePixelRatio || 1, 2), W = innerWidth, H = innerHeight;
+    this.cv.width = Math.max(1, Math.floor(W * dpr)); this.cv.height = Math.max(1, Math.floor(H * dpr));
+    const rh = [200, 270, 360][SET().quality] || 270;
+    this.h = rh; this.w = Math.max(1, Math.round(rh * W / Math.max(1, H)));
+    if (this.tex) { gl.deleteTexture(this.tex); gl.deleteRenderbuffer(this.depth); gl.deleteFramebuffer(this.fbo); }
+    this.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.w, this.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.depth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, this.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, this.w, this.h);
+    this.fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, this.depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+  // ---------- procedural texture atlas ----------
+  makeAtlas() {
+    const S = ATLAS_N * ATLAS_T, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    let seed = 7; const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const T = ATLAS_T;
+    const at = id => [(id % ATLAS_N) * T, Math.floor(id / ATLAS_N) * T];
+    const fill = (id, col) => { const [x, y] = at(id); g.fillStyle = col; g.fillRect(x, y, T, T); };
+    const speck = (id, cols, n, sz = 1) => { const [x, y] = at(id); for (let i = 0; i < n; i++) { g.fillStyle = cols[Math.floor(R() * cols.length)]; g.fillRect(x + Math.floor(R() * T), y + Math.floor(R() * T), sz, sz); } };
+    const blobs = (id, cols, n, mn, mx) => { const [x, y] = at(id); for (let i = 0; i < n; i++) { g.fillStyle = cols[Math.floor(R() * cols.length)]; const w = mn + R() * (mx - mn), h = mn + R() * (mx - mn) * 0.7, px = R() * T, py = R() * T; for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) { g.save(); g.beginPath(); g.rect(x, y, T, T); g.clip(); g.beginPath(); g.ellipse(x + px + ox, y + py + oy, w / 2, h / 2, R() * 3, 0, TAU); g.fill(); g.restore(); } } };
+    const lines = (id, col, step, vertical, w = 1) => { const [x, y] = at(id); g.fillStyle = col; for (let i = 0; i < T; i += step) vertical ? g.fillRect(x + i, y, w, T) : g.fillRect(x, y + i, T, w); };
+    const face = (id, skin, hair, eyes, extra) => {
+      fill(id, skin); speck(id, ['rgba(0,0,0,0.06)', 'rgba(255,255,255,0.05)'], 300, 2);
+      const [x, y] = at(id); g.fillStyle = hair; g.fillRect(x, y, T, 14); g.fillRect(x, y, 6, 26); g.fillRect(x + T - 6, y, 6, 26);
+      g.fillStyle = '#f4f0e8'; g.fillRect(x + 15, y + 25, 11, 6); g.fillRect(x + 38, y + 25, 11, 6);
+      g.fillStyle = eyes; g.fillRect(x + 18, y + 25, 6, 6); g.fillRect(x + 41, y + 25, 6, 6);
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x + 14, y + 21, 13, 3); g.fillRect(x + 37, y + 21, 13, 3);
+      g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x + 29, y + 30, 6, 12);
+      g.fillStyle = 'rgba(110,40,40,0.6)'; g.fillRect(x + 22, y + 47, 20, 4);
+      if (extra) extra(x, y);
+    };
+    // 0 concrete
+    fill(0, '#7d7a72'); speck(0, ['#6c6962', '#8e8b83', '#5f5c56'], 900, 2); blobs(0, ['rgba(40,40,30,0.18)'], 6, 10, 30);
+    // 1 grass
+    fill(1, '#4a5a2a'); speck(1, ['#3d4b22', '#5b6d33', '#6b7a3c', '#33401c'], 1400, 2);
+    // 2 dirt
+    fill(2, '#5c4b35'); speck(2, ['#4d3e2b', '#6d5a40', '#3f3324', '#77654a'], 1200, 2);
+    // 3 wood planks
+    fill(3, '#6b4f32'); lines(3, '#4a3520', 16, false, 2); speck(3, ['#5d432a', '#7a5c3c'], 500, 1); { const [x, y] = at(3); g.fillStyle = 'rgba(0,0,0,0.25)'; for (let i = 0; i < 40; i++) g.fillRect(x + R() * T, y + R() * T, 6 + R() * 14, 1); }
+    // 4 metal
+    fill(4, '#5f6466'); speck(4, ['#575c5e', '#6a6f71', '#4b4f51'], 600, 2); blobs(4, ['rgba(110,60,30,0.2)'], 4, 6, 16);
+    // 5 brick
+    fill(5, '#6e3a2c'); { const [x, y] = at(5); g.fillStyle = '#8a8577'; for (let r = 0; r < 8; r++) { g.fillRect(x, y + r * 8, T, 1); for (let k = 0; k < 4; k++) g.fillRect(x + ((k * 16 + (r % 2) * 8) % T), y + r * 8, 1, 8); } } speck(5, ['#5e3024', '#7d4533', '#4f281d'], 600, 2);
+    // 6 Polish woodland camo
+    fill(6, '#5b6340'); blobs(6, ['#3e4429', '#7a6e4a', '#2c2f1f', '#4b5a32'], 26, 8, 20); speck(6, ['rgba(0,0,0,0.1)'], 300, 1);
+    // 7 skin
+    fill(7, '#d9b08c'); speck(7, ['#cfa580', '#e0ba98'], 300, 2);
+    // 8 cloth
+    fill(8, '#b8b4a8'); speck(8, ['#aaa69a', '#c4c0b4'], 700, 1);
+    // 9 asphalt
+    fill(9, '#3a3a3a'); speck(9, ['#2e2e2e', '#474747', '#555'], 1400, 1);
+    // 10 tent canvas
+    fill(10, '#5e6145'); lines(10, 'rgba(0,0,0,0.12)', 4, true); speck(10, ['#53563c', '#686b4e'], 400, 2);
+    // 11 corrugated metal
+    fill(11, '#6f7472'); lines(11, '#4f5452', 6, true, 2); lines(11, '#8a8f8c', 6, true, 1); blobs(11, ['rgba(120,60,20,0.25)'], 5, 6, 18);
+    // 12 water
+    fill(12, '#1d2b30'); speck(12, ['#243940', '#18252a', '#2f4a52'], 600, 2);
+    // 13 Tony's face: fair skin, light blond hair, light eyes
+    face(13, '#e2bc9e', '#d9c27c', '#6d8aa0');
+    // 14 generic face
+    face(14, '#c99a78', '#3a2c20', '#3b2b1d');
+    // 15 plain white
+    fill(15, '#ffffff');
+    // 16 bark
+    fill(16, '#3e3226'); lines(16, '#2c231a', 5, true, 2); speck(16, ['#4b3d2e', '#2a2018'], 400, 2);
+    // 17 leaves (with holes)
+    { const [x, y] = at(17); g.clearRect(x, y, T, T); } blobs(17, ['#2c3d1c', '#3a4f24', '#22301a', '#4a5f2c'], 60, 6, 14);
+    // 18 map
+    fill(18, '#cfc39a'); { const [x, y] = at(18); g.strokeStyle = '#4b7aa0'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 8, y); g.bezierCurveTo(x + 30, y + 20, x + 10, y + 40, x + 30, y + T); g.stroke(); g.fillStyle = '#7a8a50'; g.fillRect(x + 40, y + 10, 14, 10); g.fillStyle = '#a02020'; g.fillRect(x + 20, y + 30, 4, 4); g.fillRect(x + 46, y + 44, 4, 4); g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1; for (let i = 0; i < T; i += 16) { g.strokeRect(x + i, y, 16, T); } }
+    // 19 Saturn photo (just Saturn)
+    { const [x, y] = at(19); g.fillStyle = '#f2efe6'; g.fillRect(x, y, T, T); g.fillStyle = '#06070c'; g.fillRect(x + 4, y + 4, T - 8, T - 14); for (let i = 0; i < 30; i++) { g.fillStyle = '#fff'; g.fillRect(x + 4 + R() * (T - 8), y + 4 + R() * (T - 14), 1, 1); } g.save(); g.translate(x + 32, y + 29); g.rotate(-0.35); g.strokeStyle = '#b9a27a'; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 22, 6, 0, PI, TAU); g.stroke(); g.fillStyle = '#d8b878'; g.beginPath(); g.arc(0, 0, 11, 0, TAU); g.fill(); g.fillStyle = '#b8955c'; g.fillRect(-11, -3, 22, 2); g.fillRect(-10, 3, 20, 2); g.strokeStyle = '#e6d2a4'; g.beginPath(); g.ellipse(0, 0, 22, 6, 0, 0, PI); g.stroke(); g.restore(); g.fillStyle = '#333'; g.font = 'bold 6px monospace'; g.fillText('SATURN', x + 6, y + T - 3); }
+    // 20 MASA patch
+    { const [x, y] = at(20); g.fillStyle = '#0c1a3a'; g.fillRect(x, y, T, T); g.fillStyle = '#1d3a7a'; g.beginPath(); g.arc(x + 32, y + 32, 28, 0, TAU); g.fill(); g.strokeStyle = '#c03030'; g.lineWidth = 4; g.beginPath(); g.moveTo(x + 8, y + 44); g.quadraticCurveTo(x + 32, y + 18, x + 58, y + 20); g.stroke(); g.fillStyle = '#fff'; g.font = 'bold 15px sans-serif'; g.fillText('MASA', x + 12, y + 38); g.fillStyle = '#e0e0e0'; g.font = '7px sans-serif'; g.fillText('MISSION 2017', x + 10, y + 50); g.strokeStyle = '#e0e0e0'; g.lineWidth = 2; g.beginPath(); g.arc(x + 32, y + 32, 29, 0, TAU); g.stroke(); }
+    // 21 gold
+    fill(21, '#c9a227'); speck(21, ['#e8c547', '#a8841a', '#fff0a0'], 300, 2);
+    // 22 window (dark glass with frame)
+    fill(22, '#20282c'); { const [x, y] = at(22); g.fillStyle = '#c8c2b0'; g.fillRect(x, y, T, 4); g.fillRect(x, y + T - 4, T, 4); g.fillRect(x, y, 4, T); g.fillRect(x + T - 4, y, 4, T); g.fillRect(x + 30, y, 4, T); g.fillRect(x, y + 30, T, 4); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x + 6, y + 6, 10, 22); }
+    // 23 crate
+    fill(23, '#6a5a35'); { const [x, y] = at(23); g.strokeStyle = '#4a3e22'; g.lineWidth = 4; g.strokeRect(x + 2, y + 2, T - 4, T - 4); g.beginPath(); g.moveTo(x + 4, y + 4); g.lineTo(x + T - 4, y + T - 4); g.stroke(); g.fillStyle = '#2a2a1a'; g.font = 'bold 8px monospace'; g.fillText('WP-7.62', x + 12, y + 36); } speck(23, ['rgba(0,0,0,0.1)'], 200, 2);
+    // 24 sandbag
+    fill(24, '#8a7a55'); { const [x, y] = at(24); g.fillStyle = 'rgba(40,30,15,0.5)'; for (let r = 0; r < 4; r++) { g.fillRect(x, y + r * 16 + 15, T, 2); for (let k = 0; k < 3; k++) g.fillRect(x + ((k * 24 + (r % 2) * 12) % T), y + r * 16, 2, 16); } } speck(24, ['#7b6c4a', '#998a64'], 500, 2);
+    // 25 TV (news)
+    fill(25, '#1a2230'); { const [x, y] = at(25); g.fillStyle = '#7a1010'; g.fillRect(x, y + 46, T, 12); g.fillStyle = '#fff'; g.font = 'bold 7px sans-serif'; g.fillText('PILNE: NIEMCY', x + 3, y + 55); g.fillStyle = '#3a4a66'; g.fillRect(x + 8, y + 8, 22, 30); g.fillStyle = '#d0b090'; g.fillRect(x + 14, y + 12, 10, 10); g.fillStyle = '#556'; g.fillRect(x + 36, y + 10, 22, 16); }
+    // 26 Polish flag
+    { const [x, y] = at(26); g.fillStyle = '#f0f0f0'; g.fillRect(x, y, T, T / 2); g.fillStyle = '#c8102e'; g.fillRect(x, y + T / 2, T, T / 2); }
+    // 27 grey invader camo (Müller's army)
+    fill(27, '#5d6066'); blobs(27, ['#46494e', '#73767b', '#383a3e'], 30, 6, 14); speck(27, ['#2b2c2f'], 200, 2);
+    // 28 range target
+    fill(28, '#d8d0b0'); { const [x, y] = at(28); for (let r = 5; r > 0; r--) { g.fillStyle = r % 2 ? '#222' : '#d8d0b0'; g.beginPath(); g.arc(x + 32, y + 32, r * 6, 0, TAU); g.fill(); } g.fillStyle = '#c02020'; g.beginPath(); g.arc(x + 32, y + 32, 4, 0, TAU); g.fill(); }
+    // 29 black
+    fill(29, '#1a1a1a'); speck(29, ['#222', '#151515'], 300, 2);
+    // 30 helmet green
+    fill(30, '#4a5035'); speck(30, ['#3f4530', '#555b3e'], 500, 2);
+    // 31 sign
+    fill(31, '#e8e4d8'); { const [x, y] = at(31); g.fillStyle = '#b01818'; g.fillRect(x, y, T, 14); g.fillStyle = '#fff'; g.font = 'bold 9px sans-serif'; g.fillText('STOP', x + 18, y + 11); g.fillStyle = '#222'; g.font = 'bold 8px sans-serif'; g.fillText('GRANICA', x + 10, y + 32); g.fillText('PAŃSTWA', x + 10, y + 44); }
+    // 32 floor lino
+    fill(32, '#6b6a5a'); lines(32, 'rgba(0,0,0,0.15)', 16, true); lines(32, 'rgba(0,0,0,0.15)', 16, false); speck(32, ['#5f5e50', '#77766a'], 400, 2);
+    // 33 plaster wall
+    fill(33, '#a8a492'); speck(33, ['#9d9987', '#b3af9d', '#8f8b7a'], 900, 2); { const [x, y] = at(33); g.fillStyle = '#5d6a52'; g.fillRect(x, y + 40, T, 24); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x, y + 40, T, 2); }
+    // 34 tiles
+    fill(34, '#c8c8c0'); lines(34, '#999', 8, true); lines(34, '#999', 8, false);
+    // 35 mattress / blanket
+    fill(35, '#4d5240'); lines(35, '#3f4334', 10, false, 2); speck(35, ['#555a46'], 200, 2);
+    // 36 poster
+    fill(36, '#d9cfa8'); { const [x, y] = at(36); g.fillStyle = '#c8102e'; g.fillRect(x + 4, y + 4, T - 8, 18); g.fillStyle = '#fff'; g.font = 'bold 8px sans-serif'; g.fillText('WOJSKO', x + 14, y + 16); g.fillStyle = '#3b4430'; g.fillRect(x + 16, y + 26, 32, 30); g.fillStyle = '#222'; g.font = '6px sans-serif'; g.fillText('BRONIMY POLSKI', x + 6, y + 62); }
+    // 37-41 squad faces
+    face(37, '#d4a483', '#5a4632', '#3a2a1a', (x, y) => { g.fillStyle = '#5a4632'; g.fillRect(x + 10, y + 40, 44, 22); g.fillStyle = 'rgba(110,40,40,0.6)'; g.fillRect(x + 22, y + 46, 20, 3); }); // Marek: big beard
+    face(38, '#dcb595', '#7a3e1c', '#2f4a2a'); // Kuba: ginger-brown hair
+    face(39, '#e0b8a0', '#2a1c14', '#3a5a6a', (x, y) => { g.fillStyle = '#2a1c14'; g.fillRect(x, y + 14, 6, 40); g.fillRect(x + T - 6, y + 14, 6, 40); }); // Ola
+    face(40, '#cfa080', '#1e1e1e', '#2b1f15', (x, y) => { g.strokeStyle = '#222'; g.lineWidth = 2; g.strokeRect(x + 13, y + 22, 15, 10); g.strokeRect(x + 36, y + 22, 15, 10); g.fillRect(x + 28, y + 26, 8, 1); }); // Damian: glasses
+    face(41, '#c49474', '#8a8a8a', '#2a2a2a', (x, y) => { g.fillStyle = '#7a7a7a'; g.fillRect(x + 18, y + 40, 28, 5); }); // Kapitan: grey moustache
+    face(42, '#b89070', '#2a2a2a', '#1a1a1a', (x, y) => { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y + 36, T, 28); }); // enemy (balaclava lower)
+    // 43 gas mask
+    fill(43, '#2f3330'); { const [x, y] = at(43); g.fillStyle = '#9fb0a8'; g.beginPath(); g.arc(x + 20, y + 26, 8, 0, TAU); g.arc(x + 44, y + 26, 8, 0, TAU); g.fill(); g.fillStyle = '#1a1c1a'; g.fillRect(x + 24, y + 40, 16, 16); }
+    // 44 chain-link fence (transparent holes)
+    { const [x, y] = at(44); g.clearRect(x, y, T, T); g.strokeStyle = '#8a8f90'; g.lineWidth = 1.5; for (let i = -T; i < T * 2; i += 8) { g.beginPath(); g.moveTo(x + i, y); g.lineTo(x + i + T, y + T); g.stroke(); g.beginPath(); g.moveTo(x + i + T, y); g.lineTo(x + i, y + T); g.stroke(); } g.fillStyle = '#6a6f70'; g.fillRect(x, y, T, 3); }
+    // 45 rust
+    fill(45, '#6b3d22'); speck(45, ['#7d4a2a', '#5a301a', '#8a5a30'], 900, 2);
+    // 46 roof (dark tar)
+    fill(46, '#2c2c2a'); lines(46, '#3a3a36', 8, false, 2); speck(46, ['#333'], 300, 2);
+    // 47 mud
+    fill(47, '#3d3324'); speck(47, ['#33291c', '#4a3e2b', '#2a2318'], 1200, 3);
+    // 48 stencil text on olive (truck sides)
+    fill(48, '#4b5236'); speck(48, ['#424830', '#565d3e'], 400, 2); { const [x, y] = at(48); g.fillStyle = '#d0ccb8'; g.font = 'bold 10px monospace'; g.fillText('WP', x + 6, y + 20); g.fillRect(x + 40, y + 10, 14, 14); g.fillStyle = '#c8102e'; g.fillRect(x + 40, y + 17, 14, 7); }
+    // 49 tyre
+    fill(49, '#1c1c1c'); lines(49, '#2a2a2a', 6, true, 3);
+    // 50 glow (lamps, muzzle flash, fire)
+    fill(50, '#fff2c0');
+    // 51 sky (gradient, unused by lighting)
+    fill(51, '#20242e');
+    // 52 paper / note
+    fill(52, '#e8e2cc'); lines(52, 'rgba(60,60,90,0.4)', 6, false);
+    // 53 bunk metal frame
+    fill(53, '#3d4a3a'); speck(53, ['#334030', '#475444'], 300, 2);
+    // 54 gold controller
+    fill(54, '#e0b830'); { const [x, y] = at(54); g.fillStyle = '#fff3a0'; g.fillRect(x, y, T, 6); g.fillStyle = '#8a6a10'; g.beginPath(); g.arc(x + 20, y + 32, 6, 0, TAU); g.arc(x + 44, y + 32, 6, 0, TAU); g.fill(); }
+    const gl = this.gl, tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.atlasCanvas = c; return tex;
+  },
+  bindMesh(m) {
+    const gl = this.gl, A = this.attr; gl.bindBuffer(gl.ARRAY_BUFFER, m.buf);
+    const st = 13 * 4;
+    gl.enableVertexAttribArray(A.aP); gl.vertexAttribPointer(A.aP, 3, gl.FLOAT, false, st, 0);
+    gl.enableVertexAttribArray(A.aN); gl.vertexAttribPointer(A.aN, 3, gl.FLOAT, false, st, 12);
+    gl.enableVertexAttribArray(A.aU); gl.vertexAttribPointer(A.aU, 2, gl.FLOAT, false, st, 24);
+    gl.enableVertexAttribArray(A.aT); gl.vertexAttribPointer(A.aT, 2, gl.FLOAT, false, st, 32);
+    gl.enableVertexAttribArray(A.aC); gl.vertexAttribPointer(A.aC, 3, gl.FLOAT, false, st, 40);
+  },
+  // begin a frame: env = { sun, sunCol, amb, fog, fogD, sky }
+  begin(cam, env, lights) {
+    const gl = this.gl, U = this.U;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.w, this.h);
+    gl.clearColor(env.sky[0], env.sky[1], env.sky[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
+    gl.useProgram(this.prog);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.atlas); gl.uniform1i(U.uD, 0);
+    const proj = M4.persp(cam.fov * PI / 180, this.w / this.h, 0.08, 500);
+    this.vp = M4.mul(proj, M4.view(cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0));
+    gl.uniformMatrix4fv(U.uVP, false, this.vp);
+    gl.uniform2f(U.uSnap, SET().filter ? this.w * 0.5 : 0, SET().filter ? this.h * 0.5 : 0);
+    gl.uniform3fv(U.uSunDir, env.sun); gl.uniform3fv(U.uSunCol, env.sunCol); gl.uniform3fv(U.uAmb, env.amb);
+    gl.uniform3f(U.uEye, cam.x, cam.y, cam.z); gl.uniform3fv(U.uFog, env.fog); gl.uniform1f(U.uFogD, env.fogD);
+    // nearest 6 point lights
+    const ls = lights.slice().sort((a, b) => dist3(a.p, [cam.x, cam.y, cam.z]) - dist3(b.p, [cam.x, cam.y, cam.z])).slice(0, 6);
+    const lp = new Float32Array(18), lc = new Float32Array(24);
+    ls.forEach((l, i) => { lp.set(l.p, i * 3); lc.set([l.c[0], l.c[1], l.c[2], l.r], i * 4); });
+    gl.uniform3fv(U.uLP, lp); gl.uniform4fv(U.uLC, lc);
+    gl.uniform4f(U.uCol, 1, 1, 1, 1); gl.uniform1f(U.uEmit, 0); gl.uniform2f(U.uTileOff, 0, 0); gl.uniform2f(U.uUVS, 1, 1);
+    this.cam = cam;
+  },
+  drawStatic(m) {
+    const gl = this.gl, U = this.U;
+    gl.uniformMatrix4fv(U.uM, false, M4.ident()); gl.uniform2f(U.uTileOff, 0, 0); gl.uniform2f(U.uUVS, 1, 1);
+    gl.uniform4f(U.uCol, 1, 1, 1, 1); gl.uniform1f(U.uEmit, 0);
+    this.bindMesh(m); gl.drawArrays(gl.TRIANGLES, 0, m.n);
+  },
+  // draw the unit cube with a model matrix; tile = atlas tile, col = tint, uvs = texture repeats
+  box(M, tile, col = [1, 1, 1], uvs = [1, 1], emit = 0, alpha = 1) {
+    const gl = this.gl, U = this.U;
+    if (this.bound !== this.cube) { this.bindMesh(this.cube); this.bound = this.cube; }
+    gl.uniformMatrix4fv(U.uM, false, M);
+    gl.uniform2f(U.uTileOff, tile % ATLAS_N, Math.floor(tile / ATLAS_N)); gl.uniform2f(U.uUVS, uvs[0], uvs[1]);
+    gl.uniform4f(U.uCol, col[0], col[1], col[2], alpha); gl.uniform1f(U.uEmit, emit);
+    gl.drawArrays(gl.TRIANGLES, 0, this.cube.n);
+  },
+  billboard(pos, size, tile, col, emit = 1, alpha = 1) {
+    const cam = this.cam; const M = M4.chain(M4.T(pos[0], pos[1], pos[2]), M4.RY(cam.yaw), M4.RX(cam.pitch), M4.S(size, size, size));
+    const gl = this.gl, U = this.U;
+    this.bindMesh(this.quad); this.bound = this.quad;
+    gl.uniformMatrix4fv(U.uM, false, M); gl.uniform2f(U.uTileOff, tile % ATLAS_N, Math.floor(tile / ATLAS_N)); gl.uniform2f(U.uUVS, 1, 1);
+    gl.uniform4f(U.uCol, col[0], col[1], col[2], alpha); gl.uniform1f(U.uEmit, emit);
+    gl.drawArrays(gl.TRIANGLES, 0, this.quad.n);
+  },
+  // first-person weapon: own projection, cleared depth
+  beginViewModel(fov) {
+    const gl = this.gl; gl.clear(gl.DEPTH_BUFFER_BIT);
+    const proj = M4.persp(fov * PI / 180, this.w / this.h, 0.01, 10);
+    const cam = this.cam;
+    gl.uniformMatrix4fv(this.U.uVP, false, M4.mul(proj, M4.view(cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.roll || 0)));
+  },
+  end(fx) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    gl.useProgram(this.post);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf);
+    const a = gl.getAttribLocation(this.post, 'aP');
+    for (let i = 0; i < 8; i++) gl.disableVertexAttribArray(i);
+    gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(this.PU.uS, 0);
+    gl.uniform1f(this.PU.uTime, this.time % 100); gl.uniform1f(this.PU.uFilter, SET().filter ? 1 : 0);
+    gl.uniform4fv(this.PU.uFlash, fx.flash); gl.uniform2f(this.PU.uRes, this.w, this.h); gl.uniform1f(this.PU.uHurt, fx.hurt); gl.uniform1f(this.PU.uBlack, fx.black);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.bound = null;
+  }
+};
+
+// Builds static geometry: interleaved P(3) N(3) U(2) T(2) C(3)
+class MeshBuilder {
+  constructor() { this.v = []; }
+  tri(a, b, c, n, ua, ub, uc, tile, col) {
+    const tx = tile % ATLAS_N, ty = Math.floor(tile / ATLAS_N);
+    for (const [p, u] of [[a, ua], [b, ub], [c, uc]]) this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], tx, ty, col[0], col[1], col[2]);
+  }
+  face(p0, p1, p2, p3, n, uw, uh, tile, col) { // quad p0..p3 counter-clockwise seen from outside
+    this.tri(p0, p1, p2, n, [0, uh], [uw, uh], [uw, 0], tile, col);
+    this.tri(p0, p2, p3, n, [0, uh], [uw, 0], [0, 0], tile, col);
+  }
+  // axis-aligned box; texScale = metres per texture repeat (or `unit` true = one repeat per face)
+  box(x0, y0, z0, x1, y1, z1, tile, col = [1, 1, 1], texScale = 2, unit = false, faces = null, topTile = null) {
+    const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0, k = unit ? null : 1 / texScale;
+    const U = (a) => unit ? 1 : Math.max(0.25, a * k);
+    const F = faces || { px: 1, nx: 1, py: 1, ny: 1, pz: 1, nz: 1 };
+    const sh = s => [col[0] * s, col[1] * s, col[2] * s];
+    if (F.pz) this.face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], U(sx), U(sy), tile, sh(0.92));
+    if (F.nz) this.face([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], U(sx), U(sy), tile, sh(0.85));
+    if (F.px) this.face([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], U(sz), U(sy), tile, sh(0.88));
+    if (F.nx) this.face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], U(sz), U(sy), tile, sh(0.8));
+    if (F.py) this.face([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], U(sx), U(sz), topTile == null ? tile : topTile, sh(1));
+    if (F.ny) this.face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], U(sx), U(sz), tile, sh(0.6));
+  }
+  quad(tile, col) { this.face([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1], 1, 1, tile, col); }
+  // a sloped roof / ramp along X rising toward +X? generic: four corners given
+  slope(a, b, c, d, tile, col, uw = 2, uh = 2) {
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const l = Math.hypot(...n) || 1; n = n.map(v => v / l);
+    this.face(a, b, c, d, n, uw, uh, tile, col);
+  }
+  upload() {
+    const gl = GL.gl, buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.v), gl.STATIC_DRAW);
+    return { buf, n: this.v.length / 13 };
+  }
+}
+
+// ================= WORLD: level geometry, collision, rays, effects =================
+const World = {
+  mb: null, mesh: null, solids: [], props: [], actors: [], fx: [], lights: [], interact: [], triggers: [],
+  env: null, player: null, time: 0, decals: [], grenades: [], tracers: [], shake: 0, flash: [1, 1, 1, 0], dyn: [],
+  reset(env) {
+    this.mb = new MeshBuilder(); this.mesh = null; this.solids = []; this.props = []; this.actors = []; this.fx = [];
+    this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = [];
+    this.env = Object.assign({ sun: [0.4, -0.8, 0.3], sunCol: [0.5, 0.5, 0.45], amb: [0.35, 0.35, 0.35], fog: [0.2, 0.22, 0.25], fogD: 0.02, sky: [0.2, 0.22, 0.25] }, env);
+    const s = this.env.sun, l = Math.hypot(...s); this.env.sun = s.map(v => v / l);
+    this.time = 0; this.shake = 0; this.flash = [1, 1, 1, 0];
+  },
+  // a solid textured box (collides, blocks bullets)
+  box(x0, y0, z0, x1, y1, z1, tile, opt = {}) {
+    if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0]; if (z0 > z1) [z0, z1] = [z1, z0];
+    this.mb.box(x0, y0, z0, x1, y1, z1, tile, opt.col || [1, 1, 1], opt.scale || 2, !!opt.unit, opt.faces || null, opt.top == null ? null : opt.top);
+    if (opt.solid !== false) this.solids.push({ min: [x0, y0, z0], max: [x1, y1, z1], see: !!opt.see, tag: opt.tag || null });
+  },
+  // decoration only (no collision)
+  deco(x0, y0, z0, x1, y1, z1, tile, opt = {}) { this.box(x0, y0, z0, x1, y1, z1, tile, Object.assign({}, opt, { solid: false })); },
+  // invisible blocker
+  wall(x0, y0, z0, x1, y1, z1, see = true) { this.solids.push({ min: [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], max: [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], see }); },
+  ground(x0, z0, x1, z1, tile, y = 0, scale = 4, col) {
+    // one collision box, but the visible surface is split into chunks (big triangles flicker)
+    this.solids.push({ min: [x0, y - 1, z0], max: [x1, y, z1] });
+    const C = 20;
+    for (let x = x0; x < x1; x += C) for (let z = z0; z < z1; z += C) this.mb.box(x, y - 1, z, Math.min(x1, x + C), y, Math.min(z1, z + C), tile, col || [1, 1, 1], scale, false, { py: 1 });
+  },
+  // room shell with walls (doors as gaps list of {side,from,to,h})
+  tree(x, z, h = rand(7, 11), opt = {}) {
+    const r = 0.18 + h * 0.015;
+    this.box(x - r, 0, z - r, x + r, h, z + r, TILE.bark, { scale: 1.5 });
+    const layers = 3, base = h * 0.35;
+    for (let i = 0; i < layers; i++) {
+      const y = base + i * (h - base) / layers, w = (2.4 - i * 0.6) * (opt.w || 1), hh = (h - base) / layers + 0.6;
+      const tint = [0.8 + Math.random() * 0.2, 0.85 + Math.random() * 0.15, 0.8];
+      this.deco(x - w, y, z - w, x + w, y + hh, z + w, TILE.leaves, { scale: 2, col: tint });
+      if (i === 0) this.deco(x - w * 0.7, y - 0.4, z - w * 1.1, x + w * 0.7, y + hh - 0.2, z + w * 1.1, TILE.leaves, { scale: 2, col: tint });
+    }
+  },
+  build() { this.mesh = this.mb.upload(); },
+  // ---------- collision ----------
+  // collide a vertical capsule-ish box (radius r, from feet y to y+h) and push out on X/Z, then Y
+  moveBody(pos, vel, r, h, dt, stepH = 0.45) {
+    const res = { ground: false, hitWall: false };
+    // horizontal
+    for (const axis of [0, 2]) {
+      pos[axis] += vel[axis] * dt;
+      for (const s of this.solids) {
+        if (pos[1] + h <= s.min[1] || pos[1] >= s.max[1]) continue;
+        if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+        // can we step up?
+        if (s.max[1] - pos[1] <= stepH && s.max[1] - pos[1] > 0) { const old = pos[1]; pos[1] = s.max[1]; if (this.blocked(pos, r, h)) pos[1] = old; else { res.ground = true; continue; } }
+        if (vel[axis] > 0) pos[axis] = s.min[axis] - r - 0.001; else if (vel[axis] < 0) pos[axis] = s.max[axis] + r + 0.001;
+        else { // pushed in by something else: shove out along smallest overlap
+          const o1 = s.max[axis] - (pos[axis] - r), o2 = (pos[axis] + r) - s.min[axis]; pos[axis] += o1 < o2 ? o1 : -o2;
+        }
+        res.hitWall = true;
+      }
+    }
+    // vertical
+    pos[1] += vel[1] * dt;
+    for (const s of this.solids) {
+      if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+      if (pos[1] + h <= s.min[1] || pos[1] >= s.max[1]) continue;
+      if (vel[1] <= 0 && pos[1] - vel[1] * dt >= s.max[1] - 0.6) { pos[1] = s.max[1]; vel[1] = 0; res.ground = true; }
+      else if (vel[1] > 0) { pos[1] = s.min[1] - h - 0.001; vel[1] = 0; }
+    }
+    // standing check (small probe below)
+    if (!res.ground) for (const s of this.solids) {
+      if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+      if (Math.abs(pos[1] - s.max[1]) < 0.05) { res.ground = true; break; }
+    }
+    if (pos[1] < -30) { pos[1] = 2; res.ground = true; }
+    return res;
+  },
+  blocked(pos, r, h) {
+    for (const s of this.solids) {
+      if (pos[1] + h <= s.min[1] + 0.001 || pos[1] >= s.max[1] - 0.001) continue;
+      if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+      return true;
+    }
+    return false;
+  },
+  // ray vs AABB (slab). returns t or -1
+  rayBox(o, d, mn, mx, maxT) {
+    let t0 = 0, t1 = maxT;
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(d[i]) < 1e-8) { if (o[i] < mn[i] || o[i] > mx[i]) return -1; continue; }
+      let a = (mn[i] - o[i]) / d[i], b = (mx[i] - o[i]) / d[i]; if (a > b) [a, b] = [b, a];
+      if (a > t0) t0 = a; if (b < t1) t1 = b; if (t0 > t1) return -1;
+    }
+    return t0;
+  },
+  // first static hit along a ray
+  rayStatic(o, d, maxT, forSight = false) {
+    let best = maxT, hit = null;
+    for (const s of this.solids) { if (forSight && s.see) continue; const t = this.rayBox(o, d, s.min, s.max, best); if (t >= 0 && t < best) { best = t; hit = s; } }
+    return { t: best, s: hit };
+  },
+  canSee(a, b) { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d); if (L < 0.01) return true; const n = d.map(v => v / L); return this.rayStatic(a, n, L, true).t >= L - 0.05; },
+  // ---------- effects ----------
+  addLight(p, c, r, life = 0) { const l = { p: p.slice(), c, r, life, max: life }; this.lights.push(l); return l; },
+  spark(p, n = 6, col = [1, 0.8, 0.4], spd = 4, size = 0.06, life = 0.35, tile = TILE.glow, grav = -9) {
+    for (let i = 0; i < n; i++) this.fx.push({ p: p.slice(), v: [rand(-1, 1) * spd, rand(0, 1.2) * spd, rand(-1, 1) * spd], life: life * rand(0.6, 1.2), max: life, size, col, tile, grav, emit: 1 });
+  },
+  dust(p, n = 6, col = [0.5, 0.45, 0.38], spd = 1.2, size = 0.25, life = 0.8) {
+    for (let i = 0; i < n; i++) this.fx.push({ p: p.slice(), v: [rand(-1, 1) * spd, rand(0.2, 1) * spd, rand(-1, 1) * spd], life: life * rand(0.6, 1.3), max: life, size: size * rand(0.7, 1.4), col, tile: TILE.plain, grav: 0.4, emit: 0.2, grow: 1.5 });
+  },
+  smoke(p, n = 6, size = 1.2, life = 3) {
+    for (let i = 0; i < n; i++) this.fx.push({ p: [p[0] + rand(-1, 1), p[1] + rand(0, 1), p[2] + rand(-1, 1)], v: [rand(-0.5, 0.5), rand(0.6, 1.6), rand(-0.5, 0.5)], life: life * rand(0.7, 1.3), max: life, size: size * rand(0.7, 1.3), col: [0.18, 0.17, 0.16], tile: TILE.plain, grav: 0.1, emit: 0, grow: 1.8, alpha: 0.85 });
+  },
+  explode(p, radius = 6, dmg = 120, src = null, big = 1) {
+    this.lastBoom = this.time;
+    Audio.boom(p, big);
+    this.addLight([p[0], p[1] + 1, p[2]], [3, 1.8, 0.8], 14 * big, 0.5);
+    this.spark(p, 26, [1, 0.6, 0.2], 9 * big, 0.14, 0.6);
+    for (let i = 0; i < 14; i++) this.fx.push({ p: [p[0], p[1] + 0.5, p[2]], v: [rand(-1, 1) * 5, rand(1, 3) * 3, rand(-1, 1) * 5], life: rand(0.25, 0.5), max: 0.5, size: rand(0.8, 1.8) * big, col: [1, 0.55, 0.15], tile: TILE.glow, grav: 0, emit: 1, grow: 2.2 });
+    this.dust(p, 16, [0.35, 0.3, 0.24], 6 * big, 0.35, 1.6);
+    this.smoke(p, 8, 2 * big, 4);
+    for (let i = 0; i < 10; i++) this.fx.push({ p: [p[0], p[1] + 0.3, p[2]], v: [rand(-1, 1) * 7, rand(3, 9), rand(-1, 1) * 7], life: 1.6, max: 1.6, size: 0.12, col: [0.25, 0.2, 0.15], tile: TILE.dirt, grav: -14, emit: 0, solid: true });
+    this.decals.push({ p: [p[0], 0.02, p[2]], s: radius * 0.45, life: 60 });
+    const pl = this.player;
+    if (pl) {
+      const d = dist3(p, pl.center());
+      this.shake = Math.max(this.shake, clamp(1.6 - d / (radius * 4), 0, 1.2) * big);
+      if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], pl.eye())) pl.damage(dmg * (1 - d / radius) ** 1.3, p);
+      if (d < radius * 2.5) pl.deafen = Math.max(pl.deafen, 1 - d / (radius * 2.5));
+    }
+    for (const a of this.actors) {
+      if (a.dead) continue; const d = dist3(p, a.center());
+      if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], a.center())) a.damage(dmg * (1 - d / radius) ** 1.2 * (a.team === 'ally' ? 0.25 : 1), src, false, p);
+    }
+  },
+  tracer(a, b, col = [1, 0.85, 0.5]) { this.tracers.push({ a: a.slice(), b: b.slice(), life: 0.06, col }); },
+  impact(p, n) {
+    this.spark(p, 4, [1, 0.85, 0.5], 3, 0.04, 0.2);
+    this.dust(p, 3, [0.45, 0.42, 0.36], 1, 0.12, 0.5);
+    this.decals.push({ p: [p[0] + n[0] * 0.01, p[1] + n[1] * 0.01, p[2] + n[2] * 0.01], s: 0.07, life: 20, hole: true, n });
+  },
+  update(dt) {
+    this.time += dt;
+    for (const f of this.fx) {
+      f.life -= dt; f.v[1] += f.grav * dt; f.p[0] += f.v[0] * dt; f.p[1] += f.v[1] * dt; f.p[2] += f.v[2] * dt;
+      if (f.grow) f.size *= 1 + f.grow * dt * 0.5;
+      if (f.solid && f.p[1] < 0.05) { f.p[1] = 0.05; f.v = [0, 0, 0]; f.grav = 0; }
+    }
+    this.fx = this.fx.filter(f => f.life > 0);
+    if (this.fx.length > 900) this.fx.splice(0, this.fx.length - 900);
+    for (const l of this.lights) if (l.max) { l.life -= dt; l.r *= 1 - dt * 3; }
+    this.lights = this.lights.filter(l => !l.max || l.life > 0);
+    for (const t of this.tracers) t.life -= dt; this.tracers = this.tracers.filter(t => t.life > 0);
+    for (const d of this.decals) d.life -= dt; this.decals = this.decals.filter(d => d.life > 0);
+    if (this.decals.length > 140) this.decals.splice(0, this.decals.length - 140);
+    this.shake = Math.max(0, this.shake - dt * 1.8);
+    this.flash[3] = Math.max(0, this.flash[3] - dt * 2);
+    for (const g of this.grenades) g.update(dt);
+    this.grenades = this.grenades.filter(g => !g.done);
+    for (const a of this.actors) a.update(dt);
+    for (const d of this.dyn) if (d.update) d.update(dt);
+    for (const t of this.triggers) if (!t.done && this.player) { const p = this.player.pos; if (p[0] > t.min[0] && p[0] < t.max[0] && p[2] > t.min[2] && p[2] < t.max[2]) { t.done = !t.repeat; t.fn(); } }
+  },
+  trigger(x0, z0, x1, z1, fn, repeat = false) { const t = { min: [Math.min(x0, x1), 0, Math.min(z0, z1)], max: [Math.max(x0, x1), 0, Math.max(z0, z1)], fn, repeat, done: false }; this.triggers.push(t); return t; },
+  draw(cam) {
+    const env = this.env;
+    GL.begin(cam, env, this.lights.concat(env.lights || []));
+    if (this.mesh) GL.drawStatic(this.mesh);
+    for (const d of this.dyn) if (d.draw) d.draw();
+    for (const a of this.actors) a.draw();
+    for (const g of this.grenades) GL.box(M4.chain(M4.T(g.p[0], g.p[1], g.p[2]), M4.RX(g.spin), M4.S(0.1, 0.13, 0.1)), TILE.helmet);
+    // decals (scorch marks, bullet holes)
+    for (const d of this.decals) {
+      if (d.hole) { GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s)), TILE.black, [0.3, 0.3, 0.3]); }
+      else GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2, 0.02, d.s * 2)), TILE.black, [0.5, 0.5, 0.5], [1, 1], 0, 1);
+    }
+    // tracers as thin stretched boxes
+    for (const t of this.tracers) {
+      const dx = t.b[0] - t.a[0], dy = t.b[1] - t.a[1], dz = t.b[2] - t.a[2], L = Math.hypot(dx, dy, dz);
+      const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      GL.box(M4.chain(M4.T((t.a[0] + t.b[0]) / 2, (t.a[1] + t.b[1]) / 2, (t.a[2] + t.b[2]) / 2), M4.RY(yaw), M4.RX(pitch), M4.S(0.025, 0.025, L)), TILE.glow, t.col, [1, 1], 1);
+    }
+    // particles
+    const gl = GL.gl; gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    for (const f of this.fx) {
+      const a = clamp(f.life / f.max, 0, 1) * (f.alpha || 1);
+      GL.billboard(f.p, f.size, f.tile, f.col, f.emit, f.tile === TILE.glow ? a : a * 0.8);
+    }
+    gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+};
+
+// ================= HUMANOID MODEL (soldiers, squad, NPCs) =================
+// Blocky PS2-style figure built from boxes. look = { face, uniform, helmet, skin, extra }
+function drawHumanoid(h) {
+  const L = h.look, yaw = h.yaw, s = h.scale || 1;
+  const base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.25 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw), M4.RX(-(h.fall || 0)), M4.S(s));
+  const P = (x, y, z, sx, sy, sz, tile, col, rx = 0, rz = 0, pivotY = 0) => {
+    GL.box(M4.chain(base, M4.T(x, y + pivotY, z), M4.RX(rx), M4.RZ(rz), M4.T(0, -pivotY, 0), M4.S(sx, sy, sz)), tile, col || [1, 1, 1]);
+  };
+  const crouch = h.crouch ? 0.35 : 0;
+  const walk = h.walkPhase || 0, sw = Math.sin(walk) * (h.moving ? 0.55 : 0);
+  const uni = L.uniform == null ? TILE.camo : L.uniform, uc = L.ucol || [1, 1, 1];
+  // legs
+  const hipY = 0.92 - crouch;
+  P(-0.12, hipY - 0.44, 0, 0.17, 0.88, 0.19, uni, uc, sw, 0, 0.44);
+  P(0.12, hipY - 0.44, 0, 0.17, 0.88, 0.19, uni, uc, -sw, 0, 0.44);
+  P(-0.12, hipY - 0.86 + Math.max(0, sw) * 0.1, -0.04 + Math.sin(walk) * (h.moving ? 0.18 : 0), 0.19, 0.14, 0.28, TILE.black);
+  P(0.12, hipY - 0.86 + Math.max(0, -sw) * 0.1, -0.04 - Math.sin(walk) * (h.moving ? 0.18 : 0), 0.19, 0.14, 0.28, TILE.black);
+  // torso + vest
+  const ty = hipY + 0.32;
+  P(0, ty, 0, 0.46, 0.66, 0.26, uni, uc);
+  if (L.vest !== false) P(0, ty + 0.03, -0.02, 0.5, 0.5, 0.32, L.vestTile || TILE.helmet, L.vestCol || [0.85, 0.85, 0.8]);
+  if (L.armband) P(-0.29, ty + 0.18, 0, 0.13, 0.1, 0.2, TILE.plain, L.armband);
+  if (L.flagPatch) P(-0.3, ty + 0.2, 0, 0.12, 0.08, 0.16, TILE.flag);
+  // head
+  const hy = ty + 0.5;
+  P(0, hy, 0, 0.27, 0.3, 0.27, TILE.skin, L.skinCol || [0.95, 0.85, 0.8]);
+  P(0, hy, -0.137, 0.26, 0.29, 0.01, L.face == null ? TILE.face : L.face, [1, 1, 1]);
+  P(0, hy + 0.1, 0.02, 0.28, 0.12, 0.27, TILE.plain, L.hair || [0.25, 0.2, 0.15]);
+  if (L.helmet !== false) P(0, hy + 0.13, 0.01, 0.33, 0.15, 0.35, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]);
+  if (L.cap) P(0, hy + 0.14, 0, 0.3, 0.1, 0.3, L.cap, L.capCol || [1, 1, 1]);
+  if (L.beanie) P(0, hy + 0.15, 0, 0.29, 0.12, 0.29, TILE.black, [0.6, 0.15, 0.15]);
+  if (L.mask) P(0, hy - 0.02, -0.12, 0.28, 0.22, 0.06, TILE.gasmask);
+  // arms
+  const aim = h.aimPose || 0;
+  const armRX = lerp(sw * 0.6, -1.35, aim), armRX2 = lerp(-sw * 0.6, -1.25, aim);
+  P(-0.32, ty + 0.25 - 0.3, aim * -0.05, 0.14, 0.62, 0.15, uni, uc, armRX, lerp(0, 0.25, aim), 0.3);
+  P(0.32, ty + 0.25 - 0.3, 0, 0.14, 0.62, 0.15, uni, uc, armRX2, lerp(0, -0.35, aim), 0.3);
+  // gun
+  if (h.gun !== false && L.gun !== false) {
+    const gy = ty + lerp(-0.05, 0.12, aim), gz = lerp(-0.25, -0.45, aim), gx = lerp(0.12, 0.08, aim), gp = lerp(0.9, 0, aim);
+    const gm = M4.chain(base, M4.T(gx, gy, gz), M4.RX(gp * 0.6), M4.RY(lerp(0.4, 0, aim)));
+    GL.box(M4.chain(gm, M4.S(0.07, 0.12, 0.6)), TILE.black);
+    GL.box(M4.chain(gm, M4.T(0, -0.1, -0.06), M4.S(0.05, 0.16, 0.08)), TILE.black);
+    GL.box(M4.chain(gm, M4.T(0, -0.02, 0.36), M4.S(0.06, 0.12, 0.2)), L.gunStock || TILE.black);
+    if (h.muzzle > 0) GL.box(M4.chain(gm, M4.T(0, 0.02, -0.42), M4.S(0.18 * h.muzzle * 2)), TILE.glow, [1, 0.8, 0.4], [1, 1], 1);
+  }
+  if (L.extra) L.extra(base, P);
+}
+
+// ================= GRENADE =================
+class Grenade {
+  constructor(p, v, owner, fuse = 3) { this.p = p.slice(); this.v = v.slice(); this.owner = owner; this.fuse = fuse; this.spin = 0; this.done = false; }
+  update(dt) {
+    this.fuse -= dt; this.spin += dt * 10;
+    this.v[1] -= 14 * dt;
+    const np = [this.p[0] + this.v[0] * dt, this.p[1] + this.v[1] * dt, this.p[2] + this.v[2] * dt];
+    const d = [np[0] - this.p[0], np[1] - this.p[1], np[2] - this.p[2]], L = Math.hypot(...d);
+    if (L > 1e-5) {
+      const n = d.map(x => x / L), h = World.rayStatic(this.p, n, L + 0.08);
+      if (h.s) {
+        const hp = [this.p[0] + n[0] * h.t, this.p[1] + n[1] * h.t, this.p[2] + n[2] * h.t], s = h.s;
+        // which face? smallest distance to a face
+        const ds = [Math.abs(hp[0] - s.min[0]), Math.abs(hp[0] - s.max[0]), Math.abs(hp[1] - s.min[1]), Math.abs(hp[1] - s.max[1]), Math.abs(hp[2] - s.min[2]), Math.abs(hp[2] - s.max[2])];
+        const i = ds.indexOf(Math.min(...ds)), ax = i >> 1;
+        this.v[ax] *= -0.35; this.v[(ax + 1) % 3] *= 0.6; this.v[(ax + 2) % 3] *= 0.6;
+        this.p = [hp[0] - n[0] * 0.05, hp[1] - n[1] * 0.05, hp[2] - n[2] * 0.05];
+        if (Math.abs(this.v[1]) > 1) Audio.tone(300, 0.05, 0.12, 'square', 0, this.p);
+      } else this.p = np;
+    }
+    if (this.p[1] < 0.06 && !World.solids.length) { this.p[1] = 0.06; this.v[1] *= -0.3; }
+    if (this.fuse <= 0) { this.done = true; World.explode(this.p, 7, 160, this.owner, 0.8); }
+  }
+}
+
+// ================= PLAYER: Tony, first person =================
+const WEAPONS = {
+  beryl: { name: 'wz.96 Beryl', kind: 'ar', auto: true, rpm: 700, dmg: 34, mag: 30, reserve: 180, spread: 0.018, adsSpread: 0.004, recoil: 0.018, reload: 2.1, range: 120, adsFov: 0.72, pellets: 1, tile: TILE.black, len: 0.62 },
+  glauberyt: { name: 'PM-98 Glauberyt', kind: 'smg', auto: true, rpm: 900, dmg: 24, mag: 25, reserve: 200, spread: 0.026, adsSpread: 0.009, recoil: 0.012, reload: 1.7, range: 70, adsFov: 0.8, pellets: 1, tile: TILE.black, len: 0.42 },
+  mossberg: { name: 'Mossberg 590', kind: 'shotgun', auto: false, rpm: 75, dmg: 22, mag: 8, reserve: 40, spread: 0.07, adsSpread: 0.05, recoil: 0.07, reload: 3.0, range: 30, adsFov: 0.85, pellets: 9, tile: TILE.black, len: 0.7, stock: TILE.wood },
+  vis: { name: 'VIS-100', kind: 'pistol', auto: false, rpm: 400, dmg: 30, mag: 15, reserve: 60, spread: 0.02, adsSpread: 0.008, recoil: 0.03, reload: 1.4, range: 60, adsFov: 0.85, pellets: 1, tile: TILE.black, len: 0.2, pistol: true }
+};
+const DIFF = [
+  { name: 'Recruit', dmgTaken: 0.45, enemyAcc: 0.55 },
+  { name: 'Regular', dmgTaken: 0.8, enemyAcc: 0.8 },
+  { name: 'Hardened', dmgTaken: 1.2, enemyAcc: 1.0 },
+  { name: 'Veteran', dmgTaken: 2.0, enemyAcc: 1.25 }
+];
+
+class Player {
+  constructor(x, y, z, yaw = 0) {
+    this.pos = [x, y, z]; this.vel = [0, 0, 0]; this.yaw = yaw; this.pitch = 0; this.r = 0.32;
+    this.hp = 100; this.lastHurt = 99; this.dead = false; this.ground = false; this.crouch = 0; this.sprinting = false;
+    this.bob = 0; this.ads = 0; this.recoilP = 0; this.recoilY = 0; this.kick = 0; this.muzzle = 0; this.fireCd = 0; this.reloading = 0;
+    this.loadout = ['beryl', 'vis']; this.cur = 0; this.ammo = {}; this.swapT = 0; this.grenades = 2; this.deafen = 0;
+    this.locked = false; this.armed = true; this.stepT = 0; this.hurtDir = []; this.kills = 0; this.headshots = 0; this.shots = 0; this.hits = 0;
+    this.stamina = 1; this.noFire = false; this.lean = 0;
+    for (const w of this.loadout) this.giveWeapon(w, true);
+  }
+  giveWeapon(id, keep) { const W = WEAPONS[id]; this.ammo[id] = { mag: W.mag, res: W.reserve }; }
+  setLoadout(primary) { this.loadout[0] = primary; this.giveWeapon(primary); if (this.cur === 0) this.reloading = 0; }
+  get W() { return WEAPONS[this.loadout[this.cur]]; }
+  get A() { return this.ammo[this.loadout[this.cur]]; }
+  height() { return lerp(1.75, 1.15, this.crouch); }
+  eye() { return [this.pos[0], this.pos[1] + this.height() - 0.12 - Math.abs(Math.sin(this.bob)) * 0.04, this.pos[2]]; }
+  center() { return [this.pos[0], this.pos[1] + 0.9, this.pos[2]]; }
+  damage(n, from) {
+    if (this.dead || Game.god) return;
+    n *= DIFF[SET().difficulty].dmgTaken;
+    this.hp -= n; this.lastHurt = 0; Audio.hurt();
+    if (from) this.hurtDir.push({ a: Math.atan2(-(from[0] - this.pos[0]), -(from[2] - this.pos[2])), t: 1.2 });
+    World.shake = Math.max(World.shake, 0.25);
+    if (this.hp <= 0) { this.hp = 0; this.dead = true; Game.onPlayerDeath(); }
+  }
+  update(dt) {
+    const S = SET(), I = Input, V = I.v;
+    this.lastHurt += dt;
+    if (this.lastHurt > 4.5 && this.hp < 100) this.hp = Math.min(100, this.hp + 60 * dt);
+    for (const h of this.hurtDir) h.t -= dt; this.hurtDir = this.hurtDir.filter(h => h.t > 0);
+    this.deafen = Math.max(0, this.deafen - dt * 0.3);
+    if (this.dead) return;
+    const ctl = !this.locked && !Game.cutscene;
+    // ---- look ----
+    if (ctl) {
+      const sens = 0.0022 * S.sens * lerp(1, this.W.adsFov * 0.85, this.ads);
+      let mx = I.mouse.dx + V.mx, my = I.mouse.dy + V.my;
+      if (I.key('ArrowLeft')) mx -= 500 * dt; if (I.key('ArrowRight')) mx += 500 * dt;
+      this.yaw -= mx * sens; this.pitch -= my * sens * (S.invert ? -1 : 1);
+      this.pitch = clamp(this.pitch, -1.45, 1.45);
+      // gentle aim assist on touch/pad while aiming
+      if (S.aimAssist && (I.touch || I.gp) && (this.ads > 0.5 || V.fire)) {
+        const e = this.eye(); let best = null, bd = 0.12;
+        for (const a of World.actors) {
+          if (a.dead || a.team !== 'enemy') continue; const c = a.center(); const want = M4.lookAt(e, c);
+          const d = Math.hypot(angDiff(this.yaw, want.yaw), want.pitch - this.pitch);
+          if (d < bd && World.canSee(e, c)) { bd = d; best = want; }
+        }
+        if (best) { this.yaw += angDiff(this.yaw, best.yaw) * dt * 4; this.pitch += (best.pitch - this.pitch) * dt * 4; }
+      }
+    }
+    // ---- move ----
+    let fx = 0, fz = 0;
+    if (ctl) {
+      if (I.key('KeyW')) fz += 1; if (I.key('KeyS')) fz -= 1; if (I.key('KeyA')) fx -= 1; if (I.key('KeyD')) fx += 1;
+      fx += V.lx; fz -= V.ly;
+    }
+    const fl = Math.hypot(fx, fz); if (fl > 1) { fx /= fl; fz /= fl; }
+    const wantCrouch = ctl && (I.key('KeyC') || I.key('ControlLeft') || this.crouchToggle);
+    if (I.hit('KeyC') && (I.gp || I.touch)) this.crouchToggle = !this.crouchToggle;
+    if (!wantCrouch && this.crouch > 0.5 && World.blocked([this.pos[0], this.pos[1] + 1.15, this.pos[2]], this.r, 0.6)) { /* stay crouched under things */ }
+    else this.crouch = clamp(this.crouch + (wantCrouch ? 1 : -1) * dt * 6, 0, 1);
+    const sprintKey = ctl && (I.key('ShiftLeft') || V.sprint || this.sprintLatch);
+    this.sprinting = sprintKey && fz > 0.3 && this.crouch < 0.2 && this.ads < 0.3 && this.stamina > 0.05 && !this.reloading;
+    if (!this.sprinting && fl < 0.1) this.sprintLatch = false;
+    this.stamina = clamp(this.stamina + (this.sprinting ? -dt / 6 : dt / 4), 0, 1);
+    const speed = (this.sprinting ? 6.4 : 4.1) * lerp(1, 0.5, this.crouch) * lerp(1, 0.6, this.ads) * (Game.walkOnly ? 0.55 : 1);
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    const tx = (-sy * fz + cy * fx) * speed, tz = (-cy * fz - sy * fx) * speed;
+    const acc = this.ground ? 12 : 3;
+    this.vel[0] += (tx - this.vel[0]) * clamp(acc * dt, 0, 1); this.vel[2] += (tz - this.vel[2]) * clamp(acc * dt, 0, 1);
+    this.vel[1] -= 18 * dt;
+    if (ctl && (I.hit('Space')) && this.ground && this.crouch < 0.3) { this.vel[1] = 6; this.ground = false; }
+    const r = World.moveBody(this.pos, this.vel, this.r, this.height(), dt);
+    this.ground = r.ground;
+    const hs = Math.hypot(this.vel[0], this.vel[2]);
+    if (this.ground && hs > 0.5) {
+      this.bob += dt * hs * 1.9; this.stepT -= dt * hs;
+      if (this.stepT <= 0) { this.stepT = 2.2; Audio.step(null, this.crouch > 0.5); }
+    } else this.bob *= 1 - dt * 5;
+    // ---- weapons ----
+    this.fireCd -= dt; this.muzzle = Math.max(0, this.muzzle - dt * 18); this.kick *= 1 - dt * 10;
+    this.recoilP *= 1 - dt * 7; this.recoilY *= 1 - dt * 7;
+    const wantAds = ctl && this.armed && (I.mouse.right || V.aim || this.adsLatch) && !this.sprinting && !this.reloading && this.swapT <= 0;
+    this.ads = clamp(this.ads + (wantAds ? 1 : -1) * dt * 7, 0, 1);
+    if (this.swapT > 0) this.swapT -= dt;
+    if (this.reloading > 0) {
+      const before = this.reloading; this.reloading -= dt;
+      const W = this.W;
+      if (before > W.reload * 0.6 && this.reloading <= W.reload * 0.6) Audio.reload(0);
+      if (before > W.reload * 0.25 && this.reloading <= W.reload * 0.25) Audio.reload(1);
+      if (this.reloading <= 0) { this.reloading = 0; const A = this.A, need = W.mag - A.mag, take = Math.min(need, A.res); A.mag += take; A.res -= take; }
+    }
+    if (!ctl || !this.armed) return;
+    const usedInteract = Game.tryInteract();
+    if ((I.hit('KeyR') && !usedInteract) && !this.reloading && this.A.mag < this.W.mag && this.A.res > 0) this.startReload();
+    if ((I.hit('KeyQ') || I.hit('Wheel') || I.hit('Digit1') || I.hit('Digit2')) && !this.reloading) {
+      const want = I.hit('Digit1') ? 0 : I.hit('Digit2') ? 1 : 1 - this.cur;
+      if (want !== this.cur) { this.cur = want; this.swapT = 0.45; this.ads = 0; Audio.reload(0); }
+    }
+    if (I.hit('KeyG') && this.grenades > 0 && !Game.noGrenades) {
+      this.grenades--; const e = this.eye(), d = dirOf(this.yaw, this.pitch + 0.25);
+      World.grenades.push(new Grenade([e[0] + d[0] * 0.5, e[1] - 0.1, e[2] + d[2] * 0.5], [d[0] * 15 + this.vel[0], d[1] * 15 + 1, d[2] * 15 + this.vel[2]], this, 2.8));
+      Audio.tone(400, 0.08, 0.1, 'triangle');
+    }
+    if (I.hit('KeyV')) this.melee();
+    const trig = I.mouse.left || V.fire;
+    const trigPressed = I.mouse.leftPressed || (V.fire && !this.prevFire);
+    this.prevFire = V.fire;
+    if (trig && this.swapT <= 0 && !this.reloading && this.fireCd <= 0 && !this.noFire) {
+      if (this.W.auto || trigPressed) {
+        if (this.A.mag > 0) this.fire();
+        else if (trigPressed) { Audio.empty(); if (this.A.res > 0) this.startReload(); this.fireCd = 0.25; }
+      }
+    }
+    if (this.A.mag === 0 && this.A.res > 0 && !this.reloading && this.fireCd < -0.3) this.startReload();
+  }
+  startReload() { this.reloading = this.W.reload; this.ads = 0; Audio.reload(0); }
+  melee() {
+    const e = this.eye(); this.kick = 0.6; Audio.noise(0.12, 800, 1, 0.3);
+    for (const a of World.actors) { if (a.dead || a.team !== 'enemy') continue; const c = a.center(); if (dist3(e, c) < 2.2) { const want = M4.lookAt(e, c); if (Math.abs(angDiff(this.yaw, want.yaw)) < 0.6) { a.damage(200, this, false, e); Audio.hit(); break; } } }
+  }
+  fire() {
+    const W = this.W; this.A.mag--; this.fireCd = 60 / W.rpm; this.shots++;
+    this.muzzle = 1; this.kick = 1; Audio.shot(W.kind);
+    const moving = Math.hypot(this.vel[0], this.vel[2]) / 4;
+    const spread = lerp(W.spread, W.adsSpread, this.ads) * (1 + moving * 0.8) * lerp(1, 0.6, this.crouch);
+    const e = this.eye();
+    World.addLight([e[0] + dirOf(this.yaw, this.pitch)[0], e[1], e[2] + dirOf(this.yaw, this.pitch)[2]], [1.6, 1.2, 0.6], 6, 0.06);
+    let hitAny = false;
+    for (let i = 0; i < W.pellets; i++) {
+      const yaw = this.yaw + rand(-1, 1) * spread, pitch = this.pitch + rand(-1, 1) * spread, d = dirOf(yaw, pitch);
+      const res = Game.shoot(e, d, W.range, W.dmg, this);
+      if (res.actor) hitAny = true;
+      if (i === 0 && Math.random() < 0.35) { const end = [e[0] + d[0] * res.t, e[1] + d[1] * res.t, e[2] + d[2] * res.t]; World.tracer([e[0] + d[0] * 1.2, e[1] - 0.12, e[2] + d[2] * 1.2], end); }
+    }
+    if (hitAny) { this.hits++; Audio.hit(); UI.hitMarker = 0.18; }
+    this.recoilP += W.recoil * lerp(1, 0.6, this.ads); this.pitch += W.recoil * 0.55 * lerp(1, 0.55, this.ads) * lerp(1, 0.7, this.crouch);
+    this.yaw += rand(-1, 1) * W.recoil * 0.25;
+  }
+  // ---- first-person weapon model ----
+  drawViewModel() {
+    if (!this.armed || this.dead || Game.cutscene) return;
+    const W = this.W, cam = GL.cam;
+    GL.beginViewModel(55);
+    const bobX = Math.sin(this.bob) * 0.012 * (1 - this.ads), bobY = Math.abs(Math.cos(this.bob)) * 0.012 * (1 - this.ads);
+    const sprint = this.sprinting ? 1 : 0;
+    const reloadDip = this.reloading > 0 ? Math.sin(clamp(1 - this.reloading / W.reload, 0, 1) * PI) : 0;
+    const swapDip = this.swapT > 0 ? this.swapT / 0.45 : 0;
+    const x = lerp(W.pistol ? 0.12 : 0.13, 0, this.ads) + bobX, y = lerp(-0.13, W.pistol ? -0.085 : -0.075, this.ads) - bobY - reloadDip * 0.12 - swapDip * 0.3 - sprint * 0.03, z = lerp(-0.32, -0.25, this.ads) + this.kick * 0.035;
+    const base = M4.chain(M4.T(cam.x, cam.y, cam.z), M4.RY(cam.yaw), M4.RX(cam.pitch), M4.RZ(cam.roll || 0), M4.T(x, y, z),
+      M4.RY(sprint * 0.7 + reloadDip * 0.3), M4.RX(this.kick * 0.06 - sprint * 0.35 + reloadDip * 0.5), M4.RZ(reloadDip * 0.5 + sprint * 0.3));
+    const B = (px, py, pz, sx, sy, sz, tile, col = [1, 1, 1], uv = [1, 1]) => GL.box(M4.chain(base, M4.T(px, py, pz), M4.S(sx, sy, sz)), tile, col, uv);
+    const sleeve = this.look ? this.look.uniform : TILE.camo, sc = this.look && this.look.ucol || [1, 1, 1];
+    if (W.pistol) {
+      B(0, 0, -0.06, 0.03, 0.04, 0.17, TILE.black, [0.6, 0.6, 0.6]);
+      B(0, -0.04, 0.0, 0.028, 0.08, 0.04, TILE.black);
+      B(0, 0.028, -0.13, 0.006, 0.01, 0.006, TILE.plain, [0.9, 0.9, 0.9]);
+      B(0.0, -0.08, 0.03, 0.06, 0.05, 0.06, TILE.skin, [0.95, 0.82, 0.75]);
+      B(0.015, -0.1, 0.18, 0.07, 0.07, 0.3, sleeve, sc);
+      B(-0.05, -0.08, 0.02, 0.05, 0.05, 0.06, TILE.skin, [0.95, 0.82, 0.75]);
+      B(-0.09, -0.11, 0.17, 0.07, 0.07, 0.3, sleeve, sc);
+    } else {
+      const L = W.len;
+      B(0, 0, -0.02, 0.045, 0.06, L * 0.55, W.tile, [0.75, 0.75, 0.72]);           // receiver
+      B(0, 0.01, -L * 0.5, 0.018, 0.018, L * 0.5, TILE.black, [0.5, 0.5, 0.5]);  // barrel
+      B(0, 0.04, -0.02, 0.012, 0.025, 0.1, TILE.black, [0.5, 0.5, 0.5]);         // sight rail
+      B(0, 0.05, -L * 0.42, 0.006, 0.02, 0.006, TILE.black);                     // front post
+      if (W.kind !== 'shotgun') B(0, -0.07 - reloadDip * 0.08, -0.06, 0.035, 0.1, 0.05, TILE.black, [0.7, 0.7, 0.65]); // magazine
+      else B(0, -0.025, -L * 0.35, 0.04, 0.035, 0.16, TILE.wood);               // pump
+      B(0, -0.05, 0.08, 0.03, 0.08, 0.04, TILE.black);                           // grip
+      B(0, -0.005, 0.22, 0.04, 0.07, 0.16, W.stock || TILE.black, [0.8, 0.8, 0.8]); // stock
+      B(0, -0.045, -0.2, 0.05, 0.04, 0.12, TILE.black, [0.85, 0.85, 0.8]);       // handguard
+      // hands & sleeves
+      B(0.0, -0.075, -0.2 + reloadDip * 0.08, 0.06, 0.04, 0.07, TILE.skin, [0.95, 0.82, 0.75]);
+      B(-0.04, -0.1, -0.05 + reloadDip * 0.08, 0.07, 0.07, 0.3, sleeve, sc);
+      B(0.01, -0.08, 0.09, 0.055, 0.06, 0.06, TILE.skin, [0.95, 0.82, 0.75]);
+      B(0.03, -0.11, 0.25, 0.08, 0.08, 0.28, sleeve, sc);
+    }
+    if (this.muzzle > 0.1) {
+      const L = W.pistol ? 0.16 : W.len;
+      GL.box(M4.chain(base, M4.T(0, 0.01, -L - 0.02), M4.RZ(Math.random() * 3), M4.S(0.07 * this.muzzle, 0.07 * this.muzzle, 0.1 * this.muzzle)), TILE.glow, [1, 0.8, 0.4], [1, 1], 1);
+    }
+  }
+}
+
+// ================= ACTORS: enemy soldiers, squadmates, camp NPCs =================
+class Soldier {
+  constructor(o) {
+    this.pos = [o.x, o.y || 0, o.z]; this.vel = [0, 0, 0]; this.yaw = o.yaw || 0; this.team = o.team || 'enemy';
+    this.look = o.look || LOOKS.enemy(); this.name = o.name || ''; this.hp = o.hp || (this.team === 'enemy' ? 100 : 400);
+    this.maxHp = this.hp; this.invuln = !!o.invuln; this.goal = o.goal ? o.goal.slice() : null; this.run = o.run !== false;
+    this.state = o.alert ? 'combat' : 'idle'; this.fireCd = rand(0.5, 1.5); this.burst = 0; this.muzzle = 0; this.dead = false;
+    this.walkPhase = Math.random() * 6; this.moving = false; this.aimPose = this.team === 'npc' ? 0 : 0.4; this.crouch = !!o.crouch;
+    this.strafeT = rand(1, 3); this.strafe = 0; this.follow = o.follow || null; this.idleAnim = o.idle || null; this.armed = o.armed !== false;
+    this.gun = this.armed ? undefined : false; this.deathT = 0; this.fall = 0; this.acc = o.acc || 1; this.holdPos = !!o.hold;
+    this.onDeath = o.onDeath || null; this.target = null; this.thinkT = 0; this.seen = false; this.stepT = 0; this.talkT = 0;
+    this.faceT = 0; this.homeYaw = this.yaw; this.speed = o.speed || 1; this.wander = o.wander || null; this.wanderT = rand(2, 6);
+    this.headshotable = true; this.scale = o.scale || 1; this.alertR = o.alertR || 40;
+  }
+  center() { return [this.pos[0], this.pos[1] + (this.crouch ? 0.7 : 1.0), this.pos[2]]; }
+  headPos() { return [this.pos[0], this.pos[1] + (this.crouch ? 1.32 : 1.68), this.pos[2]]; }
+  // ray hit test: returns {t, head}
+  rayHit(o, d, maxT) {
+    if (this.dead) return null; const h = this.crouch ? 1.2 : 1.55, x = this.pos[0], y = this.pos[1], z = this.pos[2];
+    const tb = World.rayBox(o, d, [x - 0.28, y, z - 0.28], [x + 0.28, y + h, z + 0.28], maxT);
+    const th = World.rayBox(o, d, [x - 0.17, y + h, z - 0.17], [x + 0.17, y + h + 0.32, z + 0.17], maxT);
+    if (th >= 0 && (tb < 0 || th <= tb + 0.05)) return { t: th, head: true };
+    if (tb >= 0) return { t: tb, head: false };
+    return null;
+  }
+  damage(n, src, head, from) {
+    if (this.dead || this.invuln) return;
+    this.hp -= n; this.state = 'combat'; this.lastHitT = 0;
+    if (from && this.team === 'enemy') { this.alertFrom = from; }
+    World.spark(this.headPos().map((v, i) => i === 1 ? v - (head ? 0 : 0.6) : v), 5, [0.5, 0.05, 0.05], 2.5, 0.06, 0.4, TILE.plain, -9);
+    if (this.hp <= 0) this.die(src, head);
+  }
+  die(src, head) {
+    this.dead = true; this.moving = false; this.muzzle = 0;
+    Audio.noise(0.3, 400, 1, 0.25, 'lowpass', this.pos);
+    if (src === World.player) { World.player.kills++; Save.data.stats.kills++; if (head) { World.player.headshots++; Save.data.stats.headshots++; } Game.onKill(this, head); }
+    if (this.onDeath) this.onDeath(this);
+  }
+  update(dt) {
+    this.muzzle = Math.max(0, this.muzzle - dt * 12); this.talkT -= dt;
+    if (this.dead) { this.deathT += dt; this.fall = Math.min(PI / 2, this.fall + dt * 4.5); return; }
+    const pl = World.player; this.thinkT -= dt; this.fireCd -= dt; this.lastHitT = (this.lastHitT || 0) + dt;
+    let mvx = 0, mvz = 0, wantYaw = null;
+    if (this.team === 'npc') {
+      // camp people: turn to face the player when near, wander a bit
+      if (pl && dist2(pl.pos[0], pl.pos[2], this.pos[0], this.pos[2]) < 3.5) wantYaw = Math.atan2(-(pl.pos[0] - this.pos[0]), -(pl.pos[2] - this.pos[2]));
+      else if (this.wander) {
+        this.wanderT -= dt;
+        if (this.wanderT <= 0) { this.wanderT = rand(4, 9); this.goal = [this.wander[0] + rand(-this.wander[2], this.wander[2]), 0, this.wander[1] + rand(-this.wander[2], this.wander[2])]; this.run = false; }
+      } else wantYaw = this.homeYaw;
+    }
+    if (this.team === 'enemy' || this.team === 'ally') this.think(dt);
+    // goal movement
+    if (this.goal) {
+      const dx = this.goal[0] - this.pos[0], dz = this.goal[2] - this.pos[2], d = Math.hypot(dx, dz);
+      if (d < 0.6) { this.goal = null; if (this.onArrive) { const f = this.onArrive; this.onArrive = null; f(this); } }
+      else { mvx = dx / d; mvz = dz / d; if (!this.target || this.team === 'npc') wantYaw = Math.atan2(-dx, -dz); }
+    } else if (this.strafe && this.target && !this.holdPos) {
+      const tx = this.target.pos ? this.target.pos : this.target; const a = Math.atan2(-(tx[0] - this.pos[0]), -(tx[2] - this.pos[2]));
+      mvx = Math.cos(a) * this.strafe; mvz = -Math.sin(a) * this.strafe;
+    }
+    if (this.follow && !this.goal) {
+      const f = this.follow, d = dist2(f.pos[0], f.pos[2], this.pos[0], this.pos[2]);
+      if (d > 4.5) { const dx = f.pos[0] - this.pos[0], dz = f.pos[2] - this.pos[2]; mvx = dx / d; mvz = dz / d; if (!this.target) wantYaw = Math.atan2(-dx, -dz); this.run = d > 8; }
+      if (d > 45) { // catch up off-screen
+        const e = pl ? pl.eye() : null; if (!e || !World.canSee(e, this.center())) { const b = f.yaw + PI; this.pos = [f.pos[0] + Math.sin(b) * -3, f.pos[1], f.pos[2] + Math.cos(b) * -3]; }
+      }
+    }
+    // separation
+    for (const o of World.actors) if (o !== this && !o.dead) { const dx = this.pos[0] - o.pos[0], dz = this.pos[2] - o.pos[2], d = Math.hypot(dx, dz); if (d < 0.7 && d > 0.001) { mvx += dx / d * 0.6; mvz += dz / d * 0.6; } }
+    if (pl && this.team !== 'enemy') { const dx = this.pos[0] - pl.pos[0], dz = this.pos[2] - pl.pos[2], d = Math.hypot(dx, dz); if (d < 0.8 && d > 0.001) { mvx += dx / d; mvz += dz / d; } }
+    const spd = (this.run ? 4.2 : 1.6) * this.speed * (this.crouch ? 0.5 : 1);
+    const ml = Math.hypot(mvx, mvz); if (ml > 1) { mvx /= ml; mvz /= ml; }
+    this.vel[0] = mvx * spd; this.vel[2] = mvz * spd; this.vel[1] -= 18 * dt;
+    const r = World.moveBody(this.pos, this.vel, 0.28, 1.7, dt);
+    if (r.hitWall && this.goal) { this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 2.5) { this.goal = null; this.stuckT = 0; } } else this.stuckT = 0;
+    this.moving = ml > 0.1;
+    if (this.moving) { this.walkPhase += dt * (this.run ? 11 : 6); this.stepT -= dt; if (this.stepT <= 0) { this.stepT = this.run ? 0.32 : 0.55; Audio.step(this.pos); } }
+    if (wantYaw != null) this.yaw += angDiff(this.yaw, wantYaw) * clamp(dt * 7, 0, 1);
+    if (this.idleAnim) this.idleAnim(this, dt);
+  }
+  think(dt) {
+    const pl = World.player, me = this.headPos();
+    // pick a target
+    if (this.thinkT <= 0) {
+      this.thinkT = rand(0.25, 0.5);
+      let best = null, bd = this.state === 'combat' ? 70 : this.alertR;
+      const cands = [];
+      if (this.team === 'enemy') { if (pl && !pl.dead && !Game.cutscene) cands.push(pl); for (const a of World.actors) if (a.team === 'ally' && !a.dead) cands.push(a); }
+      else for (const a of World.actors) if (a.team === 'enemy' && !a.dead) cands.push(a);
+      for (const c of cands) {
+        const cp = c.center ? c.center() : c.pos; const d = dist3(me, cp);
+        if (d > bd) continue;
+        // field of view for idle enemies
+        if (this.state !== 'combat') { const want = Math.atan2(-(cp[0] - me[0]), -(cp[2] - me[2])); if (Math.abs(angDiff(this.yaw, want)) > 1.1 && d > 8) continue; }
+        if (!World.canSee(me, c === pl ? pl.eye() : cp)) continue;
+        const w = c === pl ? d * 0.7 : d; // enemies prefer Tony
+        if (w < bd) { bd = w; best = c; }
+      }
+      this.target = best;
+      if (best) { if (this.state !== 'combat') { this.state = 'combat'; this.fireCd = rand(0.6, 1.2); } }
+    }
+    if (Game.alertAll && this.team === 'enemy' && this.state !== 'combat') this.state = 'combat';
+    const T = this.target;
+    if (!T || T.dead) {
+      this.aimPose = lerp(this.aimPose, this.state === 'combat' ? 0.6 : 0.3, dt * 4);
+      // in combat but no sight: advance toward Tony unless holding a position
+      if (this.team === 'enemy' && this.state === 'combat' && !this.goal && !this.holdPos && pl && this.thinkT <= 0.05) {
+        const d = dist2(pl.pos[0], pl.pos[2], this.pos[0], this.pos[2]);
+        if (d > 8) this.goal = [this.pos[0] + (pl.pos[0] - this.pos[0]) * 0.3 + rand(-3, 3), 0, this.pos[2] + (pl.pos[2] - this.pos[2]) * 0.3 + rand(-3, 3)];
+      }
+      return;
+    }
+    const tp = T === pl ? pl.eye() : T.center(), d = dist3(me, tp);
+    this.yaw += angDiff(this.yaw, Math.atan2(-(tp[0] - me[0]), -(tp[2] - me[2]))) * clamp(dt * 8, 0, 1);
+    this.aimPose = lerp(this.aimPose, 1, dt * 6);
+    // strafe now and then
+    this.strafeT -= dt;
+    if (this.strafeT <= 0) { this.strafeT = rand(1.5, 3.5); this.strafe = this.holdPos || Math.random() < 0.4 ? 0 : (Math.random() < 0.5 ? -0.6 : 0.6); this.run = false; if (this.team === 'enemy' && Math.random() < 0.15) this.crouch = !this.crouch; }
+    // shooting in bursts
+    if (this.fireCd <= 0 && this.armed && d < 75) {
+      if (this.burst <= 0) this.burst = Math.floor(rand(2, 6));
+      this.burst--; this.fireCd = this.burst > 0 ? 0.11 : rand(0.7, 1.7);
+      this.fireAt(T, tp, d);
+    }
+  }
+  fireAt(T, tp, d) {
+    const me = this.headPos(); me[1] -= 0.2; this.muzzle = 1;
+    Audio.shot('enemy', this.pos);
+    World.addLight([me[0], me[1], me[2]], [1.4, 1, 0.5], 5, 0.06);
+    const pl = World.player;
+    let chance;
+    if (this.team === 'enemy') {
+      chance = 0.33 * DIFF[SET().difficulty].enemyAcc * this.acc * clamp(1.4 - d / 45, 0.25, 1.2);
+      if (T === pl) { if (pl.crouch > 0.5) chance *= 0.7; if (Math.hypot(pl.vel[0], pl.vel[2]) > 5) chance *= 0.65; if (pl.lastHurt < 0.5) chance *= 0.6; }
+    } else chance = 0.22 * this.acc;
+    const hit = Math.random() < chance;
+    const miss = hit ? [0, 0, 0] : [rand(-1, 1) * 1.2, rand(-0.6, 0.9), rand(-1, 1) * 1.2];
+    const end = [tp[0] + miss[0], tp[1] + miss[1] - (hit ? 0.3 : 0), tp[2] + miss[2]];
+    World.tracer(me, end, this.team === 'enemy' ? [1, 0.7, 0.4] : [1, 0.9, 0.6]);
+    if (hit) {
+      if (T === pl) pl.damage(rand(9, 15), this.pos);
+      else T.damage(this.team === 'ally' ? rand(30, 45) : rand(8, 14), this, Math.random() < 0.1, this.pos);
+    } else {
+      // whizz near the player
+      if (T === pl && Math.random() < 0.4) Audio.noise(0.08, 3500, 2, 0.12, 'bandpass');
+      const dd = [end[0] - me[0], end[1] - me[1], end[2] - me[2]], L = Math.hypot(...dd), n = dd.map(v => v / L);
+      const h = World.rayStatic(me, n, L * 1.6);
+      if (h.s && Math.random() < 0.5) World.impact([me[0] + n[0] * h.t, me[1] + n[1] * h.t, me[2] + n[2] * h.t], n.map(v => -v));
+    }
+  }
+  draw() { drawHumanoid(this); }
+}
+
+// ---------- character looks ----------
+const LOOKS = {
+  tony: (rebel) => ({ face: TILE.faceTony, uniform: TILE.camo, hair: [0.85, 0.75, 0.45], flagPatch: !rebel, armband: rebel ? [0.6, 0.08, 0.08] : null, helmet: !rebel, beanie: rebel }),
+  marek: () => ({ face: TILE.faceMarek, uniform: TILE.camo, hair: [0.35, 0.27, 0.2], flagPatch: true, helmet: true }),
+  kuba: () => ({ face: TILE.faceKuba, uniform: TILE.camo, hair: [0.48, 0.25, 0.12], flagPatch: true, helmet: false, cap: TILE.camo }),
+  ola: () => ({ face: TILE.faceOla, uniform: TILE.camo, hair: [0.17, 0.11, 0.08], flagPatch: true, helmet: false, cap: TILE.black, capCol: [0.35, 0.4, 0.3] }),
+  damian: () => ({ face: TILE.faceDamian, uniform: TILE.camo, hair: [0.12, 0.12, 0.12], flagPatch: true, helmet: true,
+    extra: (b, P) => { P(0, 1.3, 0.2, 0.3, 0.42, 0.16, TILE.black, [0.4, 0.45, 0.35]); P(0.1, 1.75, 0.22, 0.02, 0.6, 0.02, TILE.black); } }),
+  kapitan: () => ({ face: TILE.faceKapitan, uniform: TILE.camo, hair: [0.55, 0.55, 0.55], flagPatch: true, helmet: false, cap: TILE.helmet, capCol: [0.7, 0.75, 0.6], vest: false }),
+  soldier: () => ({ face: TILE.face, uniform: TILE.camo, hair: [0.25, 0.2, 0.15], flagPatch: true, helmet: true }),
+  enemy: () => ({ face: TILE.faceEnemy, uniform: TILE.greycamo, hair: [0.15, 0.15, 0.15], helmet: true, helmetTile: TILE.metal, helmetCol: [0.7, 0.72, 0.75], vestTile: TILE.black, vestCol: [0.5, 0.5, 0.5], armband: [0.75, 0.1, 0.1], mask: Math.random() < 0.3 })
+};
+
+// ================= UI: HUD, subtitles, trophies, menus =================
+const TROPHIES = [
+  { id: 'border', name: 'Border Watch', desc: 'Complete Mission 1: Border Watch.', tier: 'bronze' },
+  { id: 'range', name: 'Range Day', desc: 'Hit all 10 targets on the base range in under 20 seconds.', tier: 'bronze' },
+  { id: 'news', name: 'Breaking News', desc: 'Watch the whole news broadcast in the mess hall.', tier: 'bronze' },
+  { id: 'bigos', name: "Bear's Bigos", desc: "Get a second helping of Marek's bigos.", tier: 'bronze' },
+  { id: 'headhunter', name: 'Headhunter', desc: 'Get 5 headshots in Border Watch.', tier: 'bronze' },
+  { id: 'nade', name: 'Here, Catch', desc: 'Kill 3 enemies with one grenade.', tier: 'silver' },
+  { id: 'gold', name: '10 Platinums', desc: 'Find all 10 hidden gold controllers.', tier: 'gold' },
+  { id: 'veteran', name: 'Tony Never Dies', desc: 'Finish the campaign on Veteran.', tier: 'gold' },
+  { id: 'patch', name: 'Wrong Uniform', desc: 'Find something that doesn’t belong in Tony’s locker.', tier: 'silver', hidden: true },
+  { id: 'photo', name: 'It Was AI I Swear', desc: 'Find the photo and deal with it.', tier: 'silver', hidden: true },
+  { id: 'houston', name: 'Houston, We Have a Problem', desc: 'Find both MASA secrets.', tier: 'gold', hidden: true }
+];
+const GOLD_TOTAL = 10;
+const TIER_COL = { bronze: '#c8874a', silver: '#c8ccd4', gold: '#f0c540', platinum: '#bfe4ff' };
+
+const UI = {
+  cv: null, g: null, W: 0, H: 0, s: 1, dpr: 1, mx: 0, my: 0, usingPad: false,
+  subs: [], hints: [], toasts: [], objective: '', objFlash: 0, prompt: null, hitMarker: 0, card: null, menu: null, buttons: [],
+  init() { this.cv = document.getElementById('h'); this.g = this.cv.getContext('2d'); this.resize(); },
+  resize() {
+    this.dpr = Math.min(devicePixelRatio || 1, 2); this.W = innerWidth; this.H = innerHeight;
+    this.cv.width = Math.floor(this.W * this.dpr); this.cv.height = Math.floor(this.H * this.dpr);
+    this.s = Math.min(this.W / 1280, this.H / 720) * (Input.touch ? 1.15 : 1);
+  },
+  font(px, w = 'bold', fam = '"Courier New", Courier, monospace') { return `${w} ${Math.round(px * this.s)}px ${fam}`; },
+  hfont(px) { return `${Math.round(px * this.s)}px Impact, "Arial Black", "Arial Narrow Bold", sans-serif`; },
+  // ---------- messages ----------
+  say(who, text, dur, col) {
+    return new Promise(res => {
+      const line = { who, text, dur: dur || clamp(1.6 + text.length * 0.055, 2.2, 7), t: 0, col: col || '#f2d27a', res };
+      this.subs.push(line); if (who && who !== '') Audio.radio();
+    });
+  },
+  hint(text, dur = 5) { this.hints = [{ text, t: 0, dur }]; },
+  toast(text, sub, col = '#d8d2bc', dur = 3.2) { this.toasts.push({ text, sub, col, t: 0, dur }); },
+  setObjective(text) { if (text && text !== this.objective) { this.objFlash = 3; Audio.ui(); } this.objective = text; },
+  update(dt) {
+    if (this.subs.length) { const s = this.subs[0]; s.t += dt; if (s.t >= s.dur) { this.subs.shift(); s.res(); if (this.subs.length && this.subs[0].who) Audio.radio(); } }
+    for (const h of this.hints) h.t += dt; this.hints = this.hints.filter(h => h.t < h.dur);
+    if (this.toasts.length) { this.toasts[0].t += dt; if (this.toasts[0].t > this.toasts[0].dur) this.toasts.shift(); }
+    this.objFlash = Math.max(0, this.objFlash - dt); this.hitMarker = Math.max(0, this.hitMarker - dt);
+  },
+  clearMessages() { for (const s of this.subs) s.res(); this.subs = []; this.hints = []; },
+  // ---------- drawing helpers ----------
+  text(t, x, y, font, col = '#fff', align = 'left', shadow = true) {
+    const g = this.g; g.font = font; g.textAlign = align; g.textBaseline = 'middle';
+    if (shadow) { g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillText(t, x + 2 * this.s, y + 2 * this.s); }
+    g.fillStyle = col; g.fillText(t, x, y);
+  },
+  wrap(t, maxW, font) {
+    const g = this.g; g.font = font; const words = t.split(' '), lines = []; let cur = '';
+    for (const w of words) { const test = cur ? cur + ' ' + w : w; if (g.measureText(test).width > maxW && cur) { lines.push(cur); cur = w; } else cur = test; }
+    if (cur) lines.push(cur); return lines;
+  },
+  panel(x, y, w, h, a = 0.6) { const g = this.g; g.fillStyle = `rgba(10,12,8,${a})`; g.fillRect(x, y, w, h); g.strokeStyle = 'rgba(200,190,150,0.25)'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); },
+  // ---------- HUD ----------
+  drawHUD(dt) {
+    const g = this.g, s = this.s, W = this.W, H = this.H, pl = World.player;
+    const cut = Game.cutscene;
+    if (cut || Game.letterbox > 0) { const lb = H * 0.11 * (cut ? 1 : Game.letterbox); g.fillStyle = '#000'; g.fillRect(0, 0, W, lb); g.fillRect(0, H - lb, W, lb); }
+    if (pl && !cut && Game.state === 'play' && pl.armed && !pl.dead) {
+      // crosshair
+      const cx = W / 2, cy = H / 2;
+      if (pl.ads < 0.5 && !pl.sprinting) {
+        const sp = (8 + Math.hypot(pl.vel[0], pl.vel[2]) * 3 + pl.kick * 10 + (pl.ground ? 0 : 10)) * s * (1 - pl.crouch * 0.3);
+        g.fillStyle = 'rgba(240,240,230,0.85)';
+        g.fillRect(cx - sp - 10 * s, cy - 1 * s, 10 * s, 2 * s); g.fillRect(cx + sp, cy - 1 * s, 10 * s, 2 * s);
+        g.fillRect(cx - 1 * s, cy - sp - 10 * s, 2 * s, 10 * s); g.fillRect(cx - 1 * s, cy + sp, 2 * s, 10 * s);
+      } else if (pl.ads >= 0.5) { g.fillStyle = 'rgba(255,60,40,0.9)'; g.fillRect(cx - 1.5 * s, cy - 1.5 * s, 3 * s, 3 * s); }
+      if (this.hitMarker > 0) { g.strokeStyle = `rgba(255,255,255,${this.hitMarker / 0.18})`; g.lineWidth = 2 * s; const a = 6 * s, b = 13 * s; g.beginPath(); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + dx * a, cy + dy * a); g.lineTo(cx + dx * b, cy + dy * b); } g.stroke(); }
+      // damage direction
+      for (const h of pl.hurtDir) {
+        const a = angDiff(pl.yaw, h.a); g.save(); g.translate(cx, cy); g.rotate(-a); g.fillStyle = `rgba(200,20,10,${clamp(h.t, 0, 1) * 0.8})`;
+        g.beginPath(); g.moveTo(-40 * s, -120 * s); g.lineTo(40 * s, -120 * s); g.lineTo(0, -150 * s); g.closePath(); g.fill(); g.restore();
+      }
+      // ammo
+      const W8 = pl.W, A = pl.A, bx = W - 30 * s, by = Input.touch ? 130 * s : H - 40 * s;
+      this.text(W8.name, bx, by - 34 * s, this.font(15), '#cfc8b0', 'right');
+      this.text(`${A.mag}`, bx - 70 * s, by, this.hfont(38), A.mag <= W8.mag * 0.25 ? '#ff5a3a' : '#f2eedf', 'right');
+      this.text(`/ ${A.res}`, bx, by + 4 * s, this.hfont(22), '#b8b2a0', 'right');
+      for (let i = 0; i < pl.grenades; i++) { g.fillStyle = '#9aa070'; g.beginPath(); g.arc(bx - 140 * s - i * 18 * s, by + 4 * s, 6 * s, 0, TAU); g.fill(); }
+      if (pl.reloading) this.text('RELOADING', W / 2, H / 2 + 60 * s, this.font(16), '#f2d27a', 'center');
+      else if (A.mag === 0 && A.res === 0) this.text('NO AMMO', W / 2, H / 2 + 60 * s, this.font(16), '#ff5a3a', 'center');
+      else if (A.mag <= W8.mag * 0.25) this.text(Input.touch ? 'TAP RELOAD' : UI.usingPad ? 'PRESS X TO RELOAD' : 'PRESS R TO RELOAD', W / 2, H / 2 + 60 * s, this.font(15), '#f2eedf', 'center');
+      // grenade warning
+      for (const gr of World.grenades) { if (gr.owner !== pl && dist3(gr.p, pl.pos) < 7) { this.text('GRENADE!', W / 2, H / 2 - 70 * s, this.hfont(28), '#ff4a2a', 'center'); break; } }
+    }
+    // objective marker
+    if (Game.marker && pl && !cut && Game.state === 'play') {
+      const p = Game.marker.p || Game.marker; const pr = project(p);
+      const d = Math.round(dist3(p, pl.pos));
+      let x, y, on = pr && pr.z > 0 && pr.x > 0.04 && pr.x < 0.96 && pr.y > 0.06 && pr.y < 0.94;
+      if (on) { x = pr.x * W; y = pr.y * H; } else {
+        const a = angDiff(pl.yaw, Math.atan2(-(p[0] - pl.pos[0]), -(p[2] - pl.pos[2])));
+        x = W / 2 - Math.sin(a) * W * 0.42; y = H / 2 - Math.cos(a) * H * 0.4; x = clamp(x, 40 * s, W - 40 * s); y = clamp(y, 60 * s, H - 60 * s);
+      }
+      const pulse = 1 + Math.sin(World.time * 5) * 0.12;
+      g.save(); g.translate(x, y); g.fillStyle = '#f2c94c'; g.strokeStyle = '#000'; g.lineWidth = 2 * s;
+      g.beginPath(); const r = 9 * s * pulse; g.moveTo(0, -r); g.lineTo(r, 0); g.lineTo(0, r); g.lineTo(-r, 0); g.closePath(); g.fill(); g.stroke(); g.restore();
+      this.text(`${d}m`, x, y + 20 * s, this.font(13), '#f2c94c', 'center');
+    }
+    // objective text
+    if (this.objective && !cut && Game.state === 'play') {
+      const f = this.objFlash > 0 ? Math.sin(this.objFlash * 10) > 0 : false;
+      this.text(this.objFlash > 0 ? 'NEW OBJECTIVE' : 'OBJECTIVE', 26 * s, 34 * s, this.font(13), f ? '#fff' : '#f2c94c');
+      this.text(this.objective, 26 * s, 56 * s, this.font(18), '#f2eedf');
+      if (Game.objExtra) this.text(Game.objExtra, 26 * s, 80 * s, this.font(14), '#cfc8b0');
+    }
+    // interaction prompt
+    if (this.prompt && Game.state === 'play' && !cut) {
+      const key = Input.touch ? 'USE' : UI.usingPad ? 'X' : 'E';
+      const t = `[${key}] ${this.prompt}`; g.font = this.font(18); const w = g.measureText(t).width + 30 * s;
+      this.panel(W / 2 - w / 2, H * 0.64 - 18 * s, w, 36 * s, 0.55); this.text(t, W / 2, H * 0.64, this.font(18), '#f2eedf', 'center');
+    }
+    // hints
+    for (const h of this.hints) {
+      const a = clamp(Math.min(h.t * 4, (h.dur - h.t) * 2), 0, 1); g.globalAlpha = a;
+      const lines = this.wrap(h.text, 560 * s, this.font(17)); const hh = (lines.length * 24 + 18) * s; let maxw = 0; g.font = this.font(17); for (const l of lines) maxw = Math.max(maxw, g.measureText(l).width);
+      this.panel(W / 2 - maxw / 2 - 16 * s, 96 * s, maxw + 32 * s, hh, 0.65);
+      lines.forEach((l, i) => this.text(l, W / 2, 96 * s + 21 * s + i * 24 * s, this.font(17), '#f2eedf', 'center'));
+      g.globalAlpha = 1;
+    }
+    // subtitles
+    if (this.subs.length && SET().subtitles) {
+      const sb = this.subs[0], txt = (sb.who ? sb.who + ': ' : '') + sb.text;
+      const lines = this.wrap(txt, Math.min(900 * s, W * 0.8), this.font(19, 'bold', 'Arial, sans-serif'));
+      const by = H - (cut ? H * 0.11 + 30 * s : (Input.touch ? 200 : 110) * s) - lines.length * 26 * s;
+      lines.forEach((l, i) => {
+        if (i === 0 && sb.who) { const g2 = this.g; g2.font = this.font(19, 'bold', 'Arial, sans-serif'); const full = g2.measureText(l).width, nw = g2.measureText(sb.who + ': ').width; const x0 = W / 2 - full / 2; this.text(sb.who + ':', x0, by + i * 26 * s, this.font(19, 'bold', 'Arial, sans-serif'), sb.col, 'left'); this.text(l.slice(sb.who.length + 2), x0 + nw, by, this.font(19, 'bold', 'Arial, sans-serif'), '#f4f0e4', 'left'); }
+        else this.text(l, W / 2, by + i * 26 * s, this.font(19, 'bold', 'Arial, sans-serif'), '#f4f0e4', 'center');
+      });
+    }
+    // trophy / pickup toasts
+    if (this.toasts.length) {
+      const t = this.toasts[0], k = clamp(Math.min(t.t * 4, (t.dur - t.t) * 4), 0, 1), w = 360 * s, h = 64 * s, x = W - w - 20 * s + (1 - k) * (w + 30 * s), y = 20 * s;
+      this.panel(x, y, w, h, 0.82); g.fillStyle = t.col; g.beginPath(); g.arc(x + 32 * s, y + h / 2, 18 * s, 0, TAU); g.fill();
+      g.fillStyle = '#111'; g.fillRect(x + 26 * s, y + h / 2 - 6 * s, 12 * s, 10 * s); g.fillRect(x + 30 * s, y + h / 2 + 4 * s, 4 * s, 6 * s);
+      this.text(t.text, x + 62 * s, y + 22 * s, this.font(15), '#f2eedf'); if (t.sub) this.text(t.sub, x + 62 * s, y + 44 * s, this.font(13), t.col);
+    }
+    if (Game.state === 'play' && Input.touch && !cut) Touch.draw(g, s);
+    // title card / fades handled by Game
+  },
+  // ---------- menus ----------
+  // menu = { title, sub, items: [{ label, value(), act(), left(), right(), disabled }], sel, back() }
+  openMenu(m) { this.menu = m; m.sel = m.sel || 0; while (m.items[m.sel] && m.items[m.sel].disabled) m.sel++; this.menuRects = []; },
+  menuInput() {
+    const m = this.menu; if (!m) return; const I = Input;
+    const n = m.items.length, step = d => { let k = m.sel; for (let i = 0; i < n; i++) { k = (k + d + n) % n; if (!m.items[k].disabled) break; } m.sel = k; Audio.click(); };
+    if (I.hit('ArrowDown') || I.hit('KeyS')) step(1); if (I.hit('ArrowUp') || I.hit('KeyW')) step(-1);
+    const it = m.items[m.sel];
+    if (it && (I.hit('ArrowLeft') || I.hit('KeyA')) && it.left) { it.left(); Audio.click(); }
+    if (it && (I.hit('ArrowRight') || I.hit('KeyD')) && it.right) { it.right(); Audio.click(); }
+    if ((I.hit('Enter') || I.hit('Space') || I.hit('Confirm')) && it && !it.disabled) { Audio.ui(); (it.act || it.right || (() => { }))(); }
+    if ((I.hit('Escape') || I.hit('Back') || I.hit('Backspace')) && m.back) { Audio.click(); m.back(); }
+  },
+  click(x, y) { // mouse click on menu
+    if (!this.menu || !this.menuRects) return false;
+    for (const r of this.menuRects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+      const it = this.menu.items[r.i]; if (it.disabled) return true; this.menu.sel = r.i; Audio.ui();
+      if (r.part === 'l' && it.left) it.left(); else if (it.act) it.act(); else if (it.right) it.right(); return true;
+    }
+    if (this.menu.backRect) { const r = this.menu.backRect; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h && this.menu.back) { Audio.click(); this.menu.back(); return true; } }
+    return false;
+  },
+  wheel(dy) { if (this.menu && this.menu.scroll != null) this.menu.scroll = clamp(this.menu.scroll + dy * 0.5, 0, this.menu.maxScroll || 0); },
+  drawMenu() {
+    const m = this.menu; if (!m) return; const g = this.g, s = this.s, W = this.W, H = this.H;
+    g.fillStyle = m.dim == null ? 'rgba(0,0,0,0.55)' : `rgba(0,0,0,${m.dim})`; g.fillRect(0, 0, W, H);
+    // hover
+    if (this.menuRects && !Input.touch) for (const r of this.menuRects) if (this.mx >= r.x && this.mx <= r.x + r.w && this.my >= r.y && this.my <= r.y + r.h && r.part !== 'l' && !m.items[r.i].disabled && this.lastMx !== this.mx) { m.sel = r.i; }
+    this.lastMx = this.mx;
+    let y = m.top != null ? m.top * H : H * 0.2;
+    const x = m.left != null ? m.left * W : W * 0.08;
+    if (m.titleBig) {
+      this.text('CALL OF', x, y - 40 * s, this.hfont(42), '#d8d2bc'); this.text('TONY', x, y + 22 * s, this.hfont(110), '#f2eedf');
+      this.text('WW3', x + 280 * s, y + 52 * s, this.hfont(44), '#c8102e'); y += 120 * s;
+    } else if (m.title) { this.text(m.title, x, y, this.hfont(46), '#f2eedf'); y += 46 * s; if (m.sub) { this.text(m.sub, x, y, this.font(15), '#b8b2a0'); y += 30 * s; } y += 14 * s; }
+    this.menuRects = [];
+    const rowH = (Input.touch ? 52 : 40) * s;
+    m.items.forEach((it, i) => {
+      const sel = i === m.sel, val = it.value ? it.value() : null, w = (it.wide || 520) * s;
+      if (sel) { g.fillStyle = 'rgba(200,16,46,0.75)'; g.fillRect(x - 12 * s, y - rowH / 2 + 3 * s, w, rowH - 6 * s); }
+      this.text(it.label, x, y, this.font(Input.touch ? 22 : 20), it.disabled ? '#6d6a60' : sel ? '#fff' : '#d8d2bc');
+      if (val != null) {
+        const vx = x + w - 30 * s; this.text(val, vx, y, this.font(Input.touch ? 20 : 18), sel ? '#fff' : '#f2c94c', 'right');
+        if (it.left) { this.text('◀', vx - 160 * s, y, this.font(18), '#cfc8b0', 'center'); this.menuRects.push({ x: vx - 190 * s, y: y - rowH / 2, w: 60 * s, h: rowH, i, part: 'l' }); }
+      }
+      this.menuRects.push({ x: x - 12 * s, y: y - rowH / 2, w: w - (val != null && it.left ? 200 * s : 0), h: rowH, i });
+      if (val != null && it.left) this.menuRects.push({ x: x + w - 140 * s, y: y - rowH / 2, w: 140 * s, h: rowH, i, part: 'r' });
+      y += rowH;
+    });
+    if (m.footer) this.text(m.footer, x, H - 34 * s, this.font(13), '#8d887a');
+    if (m.draw) m.draw(g, s, W, H);
+    if (m.back && Input.touch) { const r = { x: W - 150 * s, y: 20 * s, w: 130 * s, h: 50 * s }; m.backRect = r; this.panel(r.x, r.y, r.w, r.h, 0.7); this.text('BACK', r.x + r.w / 2, r.y + r.h / 2, this.font(20), '#f2eedf', 'center'); }
+  }
+};
+
+// project a world point to screen 0..1 (z>0 means in front)
+function project(p) {
+  if (!GL.vp) return null; const m = GL.vp;
+  const x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+  if (w <= 0.01) return { x: -1, y: -1, z: -1 };
+  return { x: (x / w) * 0.5 + 0.5, y: 1 - ((y / w) * 0.5 + 0.5), z: w };
+}
+
+// ================= TOUCH CONTROLS =================
+const Touch = {
+  ids: {}, stick: null, look: null, btns: [], sprintOn: false,
+  init(cv) {
+    const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    if (isTouch && matchMedia && matchMedia('(pointer: coarse)').matches) Input.touch = true;
+    cv.addEventListener('touchstart', e => { e.preventDefault(); Input.touch = true; Audio.init(); for (const t of e.changedTouches) this.start(t); }, { passive: false });
+    cv.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) this.move(t); }, { passive: false });
+    const end = e => { e.preventDefault(); for (const t of e.changedTouches) this.end(t); };
+    cv.addEventListener('touchend', end, { passive: false }); cv.addEventListener('touchcancel', end, { passive: false });
+  },
+  layout() {
+    const s = UI.s, W = UI.W, H = UI.H, k = SET().touchSize;
+    const R = (n) => n * s * k;
+    this.btns = [
+      { id: 'fire', x: W - R(120), y: H - R(150), r: R(62), label: 'FIRE', hold: true },
+      { id: 'aim', x: W - R(250), y: H - R(110), r: R(42), label: 'AIM', toggle: true },
+      { id: 'reload', x: W - R(110), y: H - R(290), r: R(36), label: 'RLD' },
+      { id: 'jump', x: W - R(230), y: H - R(220), r: R(34), label: 'JUMP' },
+      { id: 'crouch', x: W - R(340), y: H - R(60), r: R(34), label: 'DUCK' },
+      { id: 'gren', x: W - R(220), y: H - R(320), r: R(32), label: 'GREN' },
+      { id: 'swap', x: W - R(330), y: H - R(170), r: R(32), label: 'SWAP' },
+      { id: 'sprint', x: R(80), y: H - R(300), r: R(34), label: 'RUN', toggle: true },
+      { id: 'use', x: W / 2, y: H * 0.64 + R(56), r: R(40), label: 'USE', when: () => !!UI.prompt },
+      { id: 'melee', x: W - R(340), y: H - R(280), r: R(28), label: 'KNIFE' },
+      { id: 'pause', x: W / 2, y: R(36), r: R(26), label: 'II' }
+    ];
+  },
+  hitBtn(x, y) { for (const b of this.btns) { if (b.when && !b.when()) continue; if (Math.hypot(x - b.x, y - b.y) < b.r * 1.15) return b; } return null; },
+  start(t) {
+    const x = t.clientX, y = t.clientY;
+    if (Game.state !== 'play') { UI.mx = x; UI.my = y; UI.click(x, y); this.ids[t.identifier] = { role: 'ui' }; if (Game.state === 'card' || Game.state === 'complete' || Game.state === 'dead') Input.pressed.Confirm = true; return; }
+    this.layout(); const b = this.hitBtn(x, y);
+    if (b) {
+      this.ids[t.identifier] = { role: 'btn', b, x, y, lx: x, ly: y };
+      if (b.id === 'aim') Game.player && (Game.player.adsLatch = !Game.player.adsLatch);
+      else if (b.id === 'sprint') { if (Game.player) Game.player.sprintLatch = !Game.player.sprintLatch; }
+      else if (b.id === 'reload') Input.pressed.KeyR = true;
+      else if (b.id === 'jump') Input.pressed.Space = true;
+      else if (b.id === 'crouch') Input.pressed.KeyC = true, Game.player && (Game.player.crouchToggle = !Game.player.crouchToggle);
+      else if (b.id === 'gren') Input.pressed.KeyG = true;
+      else if (b.id === 'swap') Input.pressed.KeyQ = true;
+      else if (b.id === 'use') Input.pressed.KeyE = true;
+      else if (b.id === 'melee') Input.pressed.KeyV = true;
+      else if (b.id === 'pause') Game.pause();
+      return;
+    }
+    if (x < UI.W * 0.42 && !this.stick) { this.stick = { id: t.identifier, ox: x, oy: y, x, y }; this.ids[t.identifier] = { role: 'stick' }; return; }
+    this.ids[t.identifier] = { role: 'look', lx: x, ly: y };
+  },
+  move(t) {
+    const o = this.ids[t.identifier]; if (!o) return; const x = t.clientX, y = t.clientY;
+    if (o.role === 'stick' && this.stick) { this.stick.x = x; this.stick.y = y; }
+    else if (o.role === 'look' || (o.role === 'btn' && o.b.id === 'fire')) { o.dx = (o.dx || 0) + (x - o.lx); o.dy = (o.dy || 0) + (y - o.ly); o.lx = x; o.ly = y; }
+  },
+  end(t) { const o = this.ids[t.identifier]; if (o && o.role === 'stick') this.stick = null; delete this.ids[t.identifier]; },
+  // called every frame to feed Input.v
+  feed() {
+    if (!Input.touch) return; const s = UI.s;
+    if (this.stick) { const R = 70 * s, dx = this.stick.x - this.stick.ox, dy = this.stick.y - this.stick.oy, L = Math.hypot(dx, dy); const k = Math.min(1, L / R) / (L || 1); Input.v.lx += dx * k; Input.v.ly += dy * k; if (L > R * 1.5) { this.stick.ox += dx * 0.1; this.stick.oy += dy * 0.1; } }
+    const lk = 2.4 / Math.max(0.5, s);
+    for (const id in this.ids) { const o = this.ids[id]; if (o.dx || o.dy) { Input.v.mx += o.dx * lk * 0.55; Input.v.my += o.dy * lk * 0.55; o.dx = o.dy = 0; } if (o.role === 'btn' && o.b.id === 'fire') Input.v.fire = true; }
+  },
+  draw(g, s) {
+    this.layout(); const pl = Game.player;
+    for (const b of this.btns) {
+      if (b.when && !b.when()) continue;
+      const on = (b.id === 'aim' && pl && pl.adsLatch) || (b.id === 'sprint' && pl && pl.sprintLatch) || (b.id === 'crouch' && pl && pl.crouchToggle) || Object.values(this.ids).some(o => o.b === b);
+      g.fillStyle = on ? 'rgba(200,16,46,0.55)' : 'rgba(20,20,16,0.35)'; g.strokeStyle = 'rgba(240,235,215,0.55)'; g.lineWidth = 2 * s;
+      g.beginPath(); g.arc(b.x, b.y, b.r, 0, TAU); g.fill(); g.stroke();
+      UI.text(b.label, b.x, b.y, UI.font(b.r > 50 ? 18 : 13), '#f2eedf', 'center', false);
+    }
+    if (this.stick) {
+      const R = 70 * s; g.strokeStyle = 'rgba(240,235,215,0.4)'; g.lineWidth = 2 * s; g.beginPath(); g.arc(this.stick.ox, this.stick.oy, R, 0, TAU); g.stroke();
+      const dx = this.stick.x - this.stick.ox, dy = this.stick.y - this.stick.oy, L = Math.hypot(dx, dy), k = Math.min(1, R / (L || 1));
+      g.fillStyle = 'rgba(240,235,215,0.45)'; g.beginPath(); g.arc(this.stick.ox + dx * k, this.stick.oy + dy * k, 30 * s, 0, TAU); g.fill();
+    } else { g.strokeStyle = 'rgba(240,235,215,0.18)'; g.lineWidth = 2 * s; g.beginPath(); g.arc(150 * s, UI.H - 150 * s, 70 * s, 0, TAU); g.stroke(); }
+  }
+};
+
+// ================= GAME: states, levels, scripting, trophies =================
+const Levels = {};
+const Game = {
+  state: 'title', gen: 0, level: null, levelId: null, cp: 0, cutscene: false, cam: null, marker: null, objExtra: '',
+  black: 1, blackTarget: 0, letterbox: 0, interactables: [], waits: [], alertAll: false, god: false, walkOnly: false, noGrenades: false,
+  stats: null, card: null, deathT: 0, titleT: 0, flags: {},
+  get player() { return World.player; },
+  // ---------- script helpers (async, tied to the current level run) ----------
+  wait(sec) { const g = this.gen; return new Promise(res => this.waits.push({ t: sec, res, g, kind: 't' })); },
+  until(fn) { const g = this.gen; return new Promise(res => this.waits.push({ fn, res, g, kind: 'f' })); },
+  async say(who, text, dur, col) { const g = this.gen; await UI.say(who, text, dur, col); if (g !== this.gen) await new Promise(() => { }); },
+  objective(text, pos) { UI.setObjective(text); this.marker = pos || null; },
+  fade(to, speed = 1.5) { this.blackTarget = to; this.fadeSpeed = speed; return this.until(() => Math.abs(this.black - to) < 0.01); },
+  checkpoint(n) { this.cp = n; Save.data.progress.cp = { level: this.levelId, n }; Save.write(); UI.toast('Checkpoint', null, '#cfc8b0', 1.6); },
+  tickWaits(dt) {
+    const keep = [];
+    for (const w of this.waits) {
+      if (w.g !== this.gen) continue; // stale script: drop (never resolves)
+      if (w.kind === 't') { w.t -= dt; if (w.t <= 0) w.res(); else keep.push(w); }
+      else { let ok = false; try { ok = w.fn(); } catch (e) { ok = false; } if (ok) w.res(); else keep.push(w); }
+    }
+    this.waits = keep;
+  },
+  // ---------- interaction ----------
+  addInteract(o) { // { pos, r, label, use(), enabled, secret }
+    const it = Object.assign({ r: 2, enabled: true }, o); this.interactables.push(it); return it;
+  },
+  tryInteract() {
+    const pl = World.player; UI.prompt = null; if (!pl || this.cutscene) return false;
+    const e = pl.eye(), f = dirOf(pl.yaw, pl.pitch); let best = null, bs = -1;
+    for (const it of this.interactables) {
+      if (!it.enabled) continue; const p = typeof it.pos === 'function' ? it.pos() : it.pos;
+      const d = dist3(e, p); if (d > it.r) continue;
+      const v = [(p[0] - e[0]) / d, (p[1] - e[1]) / d, (p[2] - e[2]) / d], dot = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
+      if (dot < (it.wide ? 0.55 : 0.8) && d > 0.9) continue;
+      const sc = dot - d * 0.05; if (sc > bs) { bs = sc; best = it; }
+    }
+    if (!best) return false;
+    UI.prompt = typeof best.label === 'function' ? best.label() : best.label;
+    if (Input.hit('KeyE') || Input.hit('UseAlt') || Input.hit('KeyF')) { best.use(best); return true; }
+    return false;
+  },
+  // ---------- shooting ----------
+  shoot(o, d, range, dmg, src) {
+    const st = World.rayStatic(o, d, range); let best = st.t, actor = null, head = false;
+    for (const a of World.actors) {
+      if (a.dead) continue; if (src === World.player && a.team !== 'enemy') continue; if (src && src.team && a.team === src.team) continue;
+      const h = a.rayHit(o, d, best); if (h && h.t < best) { best = h.t; actor = a; head = h.head; }
+    }
+    const p = [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best];
+    for (const t of this.targets || []) if (t.hit && t.hit(o, d, best)) return { t: best, actor: null };
+    if (actor) {
+      const fall = best > 40 ? 0.75 : 1;
+      actor.damage(dmg * fall * (head ? 3 : 1), src, head, o);
+      if (head && actor.dead && src === World.player) UI.hitMarker = 0.3;
+      return { t: best, actor };
+    }
+    if (st.s) World.impact(p, d.map(v => -v));
+    return { t: best, actor: null };
+  },
+  onKill(a, head) {
+    if (this.level && this.level.onKill) this.level.onKill(a, head);
+  },
+  // ---------- trophies & collectables ----------
+  trophy(id) {
+    const T = TROPHIES.find(t => t.id === id); if (!T || Save.data.trophies[id]) return;
+    Save.data.trophies[id] = Date.now(); Save.write(); Audio.trophy();
+    UI.toast(T.name, 'Trophy unlocked • ' + T.tier.toUpperCase(), TIER_COL[T.tier], 4.5);
+    if (Save.data.trophies.patch && Save.data.trophies.photo && id !== 'houston') setTimeout(() => this.trophy('houston'), 2500);
+  },
+  goldCount() { return Object.keys(Save.data.gold).length; },
+  collectGold(key) {
+    if (Save.data.gold[key]) return; Save.data.gold[key] = 1; Save.write(); Audio.pickup();
+    UI.toast('Gold controller found', `${this.goldCount()} / ${GOLD_TOTAL}`, '#f0c540', 3);
+    if (this.goldCount() >= GOLD_TOTAL) this.trophy('gold');
+  },
+  // a spinning gold controller pickup
+  placeGold(key, x, y, z) {
+    if (Save.data.gold[key]) return;
+    const d = { p: [x, y, z], got: false, draw() { if (this.got) return; const t = World.time; const b = M4.chain(M4.T(this.p[0], this.p[1] + Math.sin(t * 2) * 0.05, this.p[2]), M4.RY(t * 1.5)); GL.box(M4.chain(b, M4.S(0.26, 0.07, 0.15)), TILE.controller, [1, 1, 1], [1, 1], 0.6); GL.box(M4.chain(b, M4.T(-0.1, -0.02, 0.06), M4.S(0.08, 0.06, 0.1)), TILE.gold, [1, 1, 1], [1, 1], 0.6); GL.box(M4.chain(b, M4.T(0.1, -0.02, 0.06), M4.S(0.08, 0.06, 0.1)), TILE.gold, [1, 1, 1], [1, 1], 0.6); } };
+    World.dyn.push(d); World.addLight([x, y + 0.3, z], [0.5, 0.4, 0.1], 2);
+    const it = this.addInteract({ pos: [x, y, z], r: 1.8, label: 'Pick up gold controller', wide: true, use: () => { d.got = true; it.enabled = false; this.collectGold(key); } });
+  },
+  // ---------- level flow ----------
+  load(id, cp = 0) {
+    this.gen++; this.waits = []; this.interactables = []; this.targets = []; this.marker = null; this.objExtra = ''; this.cutscene = false; this.cam = null;
+    this.alertAll = false; this.walkOnly = false; this.noGrenades = false; this.flags = {}; this.letterbox = 0;
+    UI.clearMessages(); UI.setObjective(''); UI.objFlash = 0; UI.prompt = null;
+    const L = Levels[id]; this.level = L; this.levelId = id; this.cp = cp;
+    World.reset(L.env()); L.build(); World.build();
+    const sp = L.spawn(cp); World.player = new Player(sp[0], sp[1], sp[2], sp[3] || 0);
+    World.player.look = L.playerLook ? L.playerLook() : LOOKS.tony(false);
+    if (L.loadout) L.loadout(World.player);
+    Audio.startAmbience(L.ambience || 'day');
+    this.stats = { t0: performance.now(), kills0: 0 };
+    this.state = 'play'; this.black = 1; this.blackTarget = 0;
+    const g = this.gen;
+    Promise.resolve().then(() => L.script(cp, g)).catch(e => console.error(e));
+  },
+  restartCheckpoint() { this.load(this.levelId, this.cp); },
+  onPlayerDeath() {
+    Save.data.stats.deaths++; Save.write();
+    this.deathT = 0; this.state = 'dead'; this.deathQuote = pick(DEATH_QUOTES);
+    if (document.exitPointerLock) document.exitPointerLock();
+  },
+  pause() {
+    if (this.state !== 'play') return; this.state = 'pause'; if (document.exitPointerLock && Input.locked) document.exitPointerLock();
+    UI.openMenu(Menus.pause());
+  },
+  resume() { this.state = 'play'; UI.menu = null; },
+  // a full-screen text card (act titles, interrogation)
+  showCard(lines, opts = {}) {
+    return new Promise(res => { this.card = { lines, t: 0, res, min: opts.min || 2.5, auto: opts.auto || 0, big: !!opts.big, sub: opts.sub, prev: this.state }; this.state = 'card'; });
+  },
+  missionComplete(info) {
+    return new Promise(res => {
+      const pl = World.player; const secs = Math.round((performance.now() - this.stats.t0) / 1000);
+      this.complete = { info, t: 0, res, rows: [['Time', `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`], ['Kills', pl.kills], ['Headshots', pl.headshots], ['Accuracy', pl.shots ? Math.round(pl.hits / pl.shots * 100) + '%' : '-'], ['Difficulty', DIFF[SET().difficulty].name]] };
+      this.state = 'complete'; if (document.exitPointerLock && Input.locked) document.exitPointerLock();
+    });
+  },
+  // ---------- per-frame ----------
+  update(dt) {
+    Input.pollGamepad(); Touch.feed();
+    // fades
+    if (this.black !== this.blackTarget) { const sp = (this.fadeSpeed || 1.5) * dt; this.black += clamp(this.blackTarget - this.black, -sp, sp); }
+    if (this.state === 'title') { this.titleT += dt; World.update(dt * 0.5); UI.menuInput(); }
+    else if (this.state === 'play') {
+      if (Input.hit('Escape') || Input.hit('KeyP')) { this.pause(); return; }
+      World.player.update(dt); if (World.player.locked || this.cutscene) UI.prompt = null; World.update(dt); this.tickWaits(dt); UI.update(dt);
+      this.letterbox = clamp(this.letterbox + (this.cutscene ? 1 : -1) * dt * 3, 0, 1);
+      if (this.level && this.level.update) this.level.update(dt);
+    } else if (this.state === 'pause') { UI.menuInput(); }
+    else if (this.state === 'card') {
+      const c = this.card; c.t += dt; this.tickWaits(dt);
+      if ((c.auto && c.t > c.auto) || (c.t > c.min && (Input.hit('Enter') || Input.hit('Space') || Input.hit('Confirm') || Input.mouse.leftPressed || Input.hit('KeyE')))) { this.state = c.prev === 'card' ? 'play' : (c.prev || 'play'); this.card = null; c.res(); }
+    } else if (this.state === 'dead') {
+      this.deathT += dt; World.update(dt * 0.4); UI.update(dt);
+      if (this.deathT > 2 && (Input.hit('Enter') || Input.hit('Space') || Input.hit('Confirm') || Input.mouse.leftPressed || Input.hit('KeyE'))) this.restartCheckpoint();
+    } else if (this.state === 'complete') {
+      this.complete.t += dt; World.update(dt);
+      if (this.complete.t > 2.5 && (Input.hit('Enter') || Input.hit('Space') || Input.hit('Confirm') || Input.mouse.leftPressed || Input.hit('KeyE'))) { const c = this.complete; this.complete = null; this.state = 'play'; c.res(); }
+    }
+  },
+  camera() {
+    if (this.cam) { const c = this.cam; return { x: c.p[0], y: c.p[1], z: c.p[2], yaw: c.yaw, pitch: c.pitch, roll: c.roll || 0, fov: c.fov || SET().fov }; }
+    const pl = World.player; if (!pl) return { x: 0, y: 2, z: 0, yaw: 0, pitch: 0, fov: 70 };
+    const e = pl.eye(), sh = World.shake * SET().shake;
+    const deadRoll = this.state === 'dead' ? Math.min(1, this.deathT) : 0;
+    return {
+      x: e[0] + rand(-1, 1) * sh * 0.06, y: e[1] + rand(-1, 1) * sh * 0.06 - deadRoll * 1.2, z: e[2],
+      yaw: pl.yaw, pitch: pl.pitch + rand(-1, 1) * sh * 0.015, roll: Math.sin(pl.bob) * 0.006 + deadRoll * 0.8 + rand(-1, 1) * sh * 0.01,
+      fov: SET().fov * lerp(1, pl.W.adsFov, pl.ads) * (pl.sprinting ? 1.06 : 1)
+    };
+  },
+  render(dt) {
+    GL.time += dt;
+    if (!World.mesh) { const gl = GL.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    else {
+      const cam = this.state === 'title' ? Menus.titleCam(this.titleT) : this.camera();
+      World.draw(cam);
+      if (this.state !== 'title' && World.player && this.state !== 'dead') World.player.drawViewModel();
+      const pl = World.player, hurt = pl && this.state !== 'title' ? clamp((100 - pl.hp) / 70, 0, 1) * (pl.dead ? 1 : 1) : 0;
+      GL.end({ flash: World.flash, hurt, black: this.black });
+    }
+    // HUD layer
+    const g = UI.g; g.setTransform(UI.dpr, 0, 0, UI.dpr, 0, 0); g.clearRect(0, 0, UI.W, UI.H);
+    if (!GL.ok) { UI.text('WebGL is not available on this device.', UI.W / 2, UI.H / 2, UI.font(20), '#fff', 'center'); return; }
+    if (this.state === 'play' || this.state === 'pause' || this.state === 'dead' || this.state === 'complete') UI.drawHUD(dt);
+    if (this.state === 'title' || this.state === 'pause') UI.drawMenu();
+    if (this.state === 'card') this.drawCard();
+    if (this.state === 'dead') this.drawDead();
+    if (this.state === 'complete') this.drawComplete();
+    if (this.state === 'title' && UI.toasts.length) { UI.update(dt); UI.drawHUD(dt); }
+  },
+  drawCard() {
+    const c = this.card, g = UI.g, s = UI.s, W = UI.W, H = UI.H; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const a = clamp(c.t * 1.5, 0, 1); g.globalAlpha = a;
+    if (c.big) {
+      UI.text(c.lines[0], W / 2, H / 2 - 30 * s, UI.hfont(60), '#f2eedf', 'center');
+      if (c.lines[1]) UI.text(c.lines[1], W / 2, H / 2 + 34 * s, UI.font(20), '#c8102e', 'center');
+      if (c.lines[2]) UI.text(c.lines[2], W / 2, H / 2 + 70 * s, UI.font(15), '#b8b2a0', 'center');
+    } else {
+      let y = H / 2 - c.lines.length * 18 * s;
+      c.lines.forEach((l, i) => {
+        const shown = Math.floor(clamp((c.t - i * 1.4) * 30, 0, l.text.length));
+        UI.text(l.text.slice(0, shown), W / 2, y, UI.font(20, 'bold', 'Arial, sans-serif'), l.col || '#e8e2cc', 'center'); y += 38 * s;
+      });
+    }
+    g.globalAlpha = 1;
+    if (c.t > c.min && !c.auto) UI.text(Input.touch ? 'Tap to continue' : UI.usingPad ? 'Press A' : 'Click or press Enter', W / 2, H - 50 * s, UI.font(14), '#8d887a', 'center');
+  },
+  drawDead() {
+    const g = UI.g, s = UI.s, W = UI.W, H = UI.H, a = clamp(this.deathT - 0.6, 0, 0.75);
+    g.fillStyle = `rgba(30,0,0,${a})`; g.fillRect(0, 0, W, H);
+    if (this.deathT > 1) {
+      UI.text('YOU DIED', W / 2, H * 0.38, UI.hfont(56), '#c8102e', 'center');
+      const lines = UI.wrap(this.deathQuote, 700 * s, UI.font(17, 'italic', 'Georgia, serif'));
+      lines.forEach((l, i) => UI.text(l, W / 2, H * 0.5 + i * 26 * s, UI.font(17, 'italic', 'Georgia, serif'), '#d8d2bc', 'center'));
+      if (this.deathT > 2) UI.text(Input.touch ? 'Tap to restart from checkpoint' : 'Press Enter or click to restart from checkpoint', W / 2, H * 0.78, UI.font(15), '#b8b2a0', 'center');
+    }
+  },
+  drawComplete() {
+    const c = this.complete, g = UI.g, s = UI.s, W = UI.W, H = UI.H; g.fillStyle = `rgba(0,0,0,${clamp(c.t, 0, 0.8)})`; g.fillRect(0, 0, W, H);
+    UI.text('MISSION COMPLETE', W / 2, H * 0.22, UI.hfont(54), '#f2eedf', 'center');
+    UI.text(c.info, W / 2, H * 0.3, UI.font(18), '#c8102e', 'center');
+    c.rows.forEach((r, i) => { if (c.t < 0.4 + i * 0.25) return; UI.text(r[0], W / 2 - 160 * s, H * 0.42 + i * 36 * s, UI.font(19), '#cfc8b0'); UI.text(String(r[1]), W / 2 + 160 * s, H * 0.42 + i * 36 * s, UI.font(19), '#f2c94c', 'right'); });
+    if (c.t > 2.5) UI.text(Input.touch ? 'Tap to continue' : 'Press Enter or click to continue', W / 2, H * 0.85, UI.font(15), '#8d887a', 'center');
+  }
+};
+
+const DEATH_QUOTES = [
+  '"The Poles are a people who know how to die." — old saying, never said by anyone with a choice',
+  '"For our freedom and yours." — Polish soldiers’ motto, 19th century',
+  '"In war, truth is the first casualty." — Aeschylus',
+  '"Only the dead have seen the end of war." — attributed to Plato',
+  '"Tony doesn’t die. Tony respawns." — Tony'
+];
+
+// ---------- helpers used by the level scripts ----------
+const wait = s => Game.wait(s);
+const until = f => Game.until(f);
+const say = (w, t, d, c) => Game.say(w, t, d, c);
+const near = (p, r) => World.player && dist2(World.player.pos[0], World.player.pos[2], p[0], p[2]) < r;
+const COL = { tony: '#9fd0ff', marek: '#f2d27a', kuba: '#ffb070', ola: '#c8e6a0', damian: '#d0b0ff', kapitan: '#ff8a7a', radio: '#a0e0e0', tv: '#e0e0e0', enemy: '#ff6a50' };
+
+// ================= MENUS: start menu, settings, trophies, pause =================
+const onOff = v => v ? 'ON' : 'OFF';
+const pct = v => Math.round(v * 100) + '%';
+const Menus = {
+  titleCam(t) { const a = t * 0.05 + 0.6, r = 34; return { x: 6 + Math.sin(a) * r, y: 9, z: -4 + Math.cos(a) * r, yaw: a, pitch: -0.18, fov: 60 }; },
+  hasSave() { const p = Save.data.progress; return p.mission > 0 || p.started; },
+  title() {
+    const items = [];
+    if (this.hasSave()) items.push({ label: 'Continue', act: () => this.continueGame() });
+    items.push({ label: 'New Game', act: () => UI.openMenu(this.difficulty()) });
+    items.push({ label: 'Mission Select', act: () => UI.openMenu(this.missionSelect()) });
+    items.push({ label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.title()))) });
+    items.push({ label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.title()))) });
+    return { titleBig: true, items, top: 0.24, dim: 0.35, footer: 'v0.1 • Act I in progress • PC: WASD, mouse, Shift run, C crouch, R reload, G grenade, Q swap, V knife, E use', draw: (g, s, W, H) => {
+      UI.text(`Gold controllers ${Game.goldCount()} / ${GOLD_TOTAL}`, W - 30 * s, H - 34 * s, UI.font(13), '#f0c540', 'right');
+    } };
+  },
+  difficulty() {
+    const desc = ['Enemies barely hit you. For enjoying the story.', 'A fair fight.', 'You will die. Use cover.', 'One mistake and you’re done. Tony never dies?'];
+    return { title: 'NEW GAME', sub: 'Choose a difficulty', back: () => UI.openMenu(this.title()), sel: SET().difficulty,
+      items: DIFF.map((d, i) => ({ label: d.name, act: () => { SET().difficulty = i; Save.data.progress = { act: 1, mission: 0, campDone: {}, started: true }; Save.write(); this.startCamp(true); } })),
+      draw: (g, s, W, H) => { const m = UI.menu; UI.text(desc[m.sel] || '', W * 0.08, H * 0.2 + 120 * s + DIFF.length * 42 * s, UI.font(16), '#cfc8b0'); } };
+  },
+  missionSelect() {
+    const p = Save.data.progress;
+    return { title: 'MISSION SELECT', sub: 'Replay anything you have unlocked. Trophies still count.', back: () => UI.openMenu(this.title()), items: [
+      { label: 'Act I — Szczecin Army Base (camp)', act: () => this.startCamp(false) },
+      { label: '1. Border Watch', act: () => { UI.menu = null; Game.load('m1'); } },
+      { label: '2. Harbour of Fire  (next update)', disabled: true },
+      { label: '3. The City Falls  (next update)', disabled: true }
+    ] };
+  },
+  continueGame() { this.startCamp(false); },
+  async startCamp(intro) {
+    UI.menu = null;
+    if (intro) {
+      Game.state = 'card';
+      await Game.showCard([
+        { text: 'Somewhere. Some time later.', col: '#8d887a' },
+        { text: '"State your name."', col: '#e8e2cc' },
+        { text: '"Was. Anthony Was. Sergeant."', col: COL.tony },
+        { text: '"We want to know what happened in Szczecin, Sergeant. All of it."', col: '#e8e2cc' },
+        { text: '"...Fine. It started at the base."', col: COL.tony }
+      ], { min: 7.5 });
+      await Game.showCard(['ACT I', 'THE BATTLE OF SZCZECIN', 'Szczecin Army Base • West Pomerania, Poland'], { big: true, auto: 4 });
+    }
+    Game.load('camp1', intro ? 0 : 1);
+  },
+  settings(back) {
+    const S = SET(), ch = (k, d, mn, mx, st) => () => { S[k] = Math.round(clamp(S[k] + d * st, mn, mx) * 100) / 100; Audio.applyVolumes(); Save.write(); };
+    const tog = k => () => { S[k] = !S[k]; Save.write(); };
+    const cyc = (k, n, d) => () => { S[k] = (S[k] + d + n) % n; Save.write(); if (k === 'quality') GL.resize(); };
+    return { title: 'SETTINGS', back: () => { Save.write(); back(); }, items: [
+      { label: 'Master volume', value: () => pct(S.master), left: ch('master', -1, 0, 1, 0.1), right: ch('master', 1, 0, 1, 0.1) },
+      { label: 'Sound effects', value: () => pct(S.sfx), left: ch('sfx', -1, 0, 1, 0.1), right: ch('sfx', 1, 0, 1, 0.1) },
+      { label: 'Ambience', value: () => pct(S.ambience), left: ch('ambience', -1, 0, 1, 0.1), right: ch('ambience', 1, 0, 1, 0.1) },
+      { label: 'Look sensitivity', value: () => S.sens.toFixed(1), left: ch('sens', -1, 0.2, 3, 0.1), right: ch('sens', 1, 0.2, 3, 0.1) },
+      { label: 'Invert look', value: () => onOff(S.invert), left: tog('invert'), right: tog('invert') },
+      { label: 'Field of view', value: () => String(S.fov), left: ch('fov', -1, 55, 95, 5), right: ch('fov', 1, 55, 95, 5) },
+      { label: '3D quality', value: () => ['LOW', 'MEDIUM', 'HIGH'][S.quality], left: cyc('quality', 3, -1), right: cyc('quality', 3, 1) },
+      { label: 'PS2 filter (grain, wobble)', value: () => onOff(S.filter), left: tog('filter'), right: tog('filter') },
+      { label: 'Screen shake', value: () => pct(S.shake), left: ch('shake', -1, 0, 1, 0.25), right: ch('shake', 1, 0, 1, 0.25) },
+      { label: 'Subtitles', value: () => onOff(S.subtitles), left: tog('subtitles'), right: tog('subtitles') },
+      { label: 'Aim assist (phone / pad)', value: () => onOff(S.aimAssist), left: tog('aimAssist'), right: tog('aimAssist') },
+      { label: 'Touch button size', value: () => pct(S.touchSize), left: ch('touchSize', -1, 0.7, 1.4, 0.1), right: ch('touchSize', 1, 0.7, 1.4, 0.1) },
+      { label: 'Difficulty', value: () => DIFF[S.difficulty].name, left: cyc('difficulty', 4, -1), right: cyc('difficulty', 4, 1) },
+      { label: 'Back', act: () => { Save.write(); back(); } }
+    ], top: 0.12 };
+  },
+  trophies(back) {
+    const m = { title: 'TROPHIES', sub: '', back, items: [{ label: 'Back', act: back }], top: 0.1, scroll: 0,
+      draw: (g, s, W, H) => {
+        const got = TROPHIES.filter(t => Save.data.trophies[t.id]).length;
+        UI.text(`${got} / ${TROPHIES.length} unlocked  •  Gold controllers ${Game.goldCount()} / ${GOLD_TOTAL}`, W * 0.08, H * 0.1 + 46 * s, UI.font(15), '#b8b2a0');
+        const cols = W > 900 ? 2 : 1, cw = (W * 0.84 - (cols - 1) * 20 * s) / cols, rh = 64 * s;
+        TROPHIES.forEach((t, i) => {
+          const x = W * 0.08 + (i % cols) * (cw + 20 * s), y = H * 0.1 + 130 * s + Math.floor(i / cols) * (rh + 8 * s);
+          const have = !!Save.data.trophies[t.id], secret = t.hidden && !have;
+          UI.panel(x, y, cw, rh, have ? 0.75 : 0.5);
+          g.fillStyle = have ? TIER_COL[t.tier] : '#3a3a34'; g.beginPath(); g.arc(x + 32 * s, y + rh / 2, 18 * s, 0, TAU); g.fill();
+          UI.text(secret ? '???' : t.name, x + 62 * s, y + 22 * s, UI.font(16), have ? '#f2eedf' : '#9a968a');
+          UI.text(secret ? 'Hidden trophy' : t.desc, x + 62 * s, y + 44 * s, UI.font(12, 'normal'), have ? '#cfc8b0' : '#77746a');
+        });
+      } };
+    return m;
+  },
+  pause() {
+    return { title: 'PAUSED', sub: Game.level ? Game.level.name : '', items: [
+      { label: 'Resume', act: () => Game.resume() },
+      { label: 'Restart from checkpoint', act: () => { UI.menu = null; Game.restartCheckpoint(); }, disabled: !Game.level || Game.level.isCamp },
+      { label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.pause()))) },
+      { label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.pause()))) },
+      { label: 'Quit to start menu', act: () => this.toTitle() }
+    ], back: () => Game.resume(), top: 0.25 };
+  },
+  toTitle() {
+    Game.gen++; Game.waits = []; UI.clearMessages(); Game.cutscene = false; Game.cam = null; World.player = null;
+    Levels.camp1Backdrop(); Game.state = 'title'; Game.black = 1; Game.blackTarget = 0; UI.openMenu(this.title()); Audio.startAmbience('day');
+  }
+};
+
+// ================= LEVEL BUILDING HELPERS =================
+const B = {
+  // walls of a building with door gaps. doors: [{ side:'n'|'s'|'e'|'w', a, b }] (a..b along the wall), windows same + y range
+  building(x0, z0, x1, z1, h, tile, opt = {}) {
+    const t = opt.t || 0.3, doors = opt.doors || [], wins = opt.windows || [], dh = 2.3, col = opt.col;
+    const sides = { n: [x0, x1, z0, 'x'], s: [x0, x1, z1, 'x'], w: [z0, z1, x0, 'z'], e: [z0, z1, x1, 'z'] };
+    for (const k in sides) {
+      const [a0, a1, c, ax] = sides[k];
+      const gaps = doors.filter(d => d.side === k).map(d => [d.a, d.b, 0, dh]).concat(wins.filter(w => w.side === k).map(w => [w.a, w.b, w.y0 || 1, w.y1 || 2]));
+      gaps.sort((p, q) => p[0] - q[0]);
+      let cur = a0;
+      const seg = (p0, p1, y0, y1) => { if (p1 - p0 < 0.01 || y1 - y0 < 0.01) return; if (ax === 'x') World.box(p0, y0, c - t / 2, p1, y1, c + t / 2, tile, { scale: opt.scale || 2, col }); else World.box(c - t / 2, y0, p0, c + t / 2, y1, p1, tile, { scale: opt.scale || 2, col }); };
+      for (const g of gaps) {
+        seg(cur, g[0], 0, h);
+        seg(g[0], g[1], g[3], h); // above opening
+        if (g[2] > 0) seg(g[0], g[1], 0, g[2]); // below window
+        if (g[2] > 0) { if (ax === 'x') World.deco(g[0], g[2], c - 0.04, g[1], g[3], c + 0.04, TILE.window, { unit: true }); else World.deco(c - 0.04, g[2], g[0], c + 0.04, g[3], g[1], TILE.window, { unit: true }); }
+        cur = g[1];
+      }
+      seg(cur, a1, 0, h);
+    }
+    if (opt.roof !== false) World.box(x0 - 0.4, h, z0 - 0.4, x1 + 0.4, h + 0.35, z1 + 0.4, opt.roofTile || TILE.roof, { top: opt.roofTile || TILE.roof });
+    if (opt.floor) World.deco(x0, 0.04, z0, x1, 0.06, z1, opt.floor, { scale: 2, faces: { py: 1 } });
+    if (opt.ceil) World.deco(x0, h - 0.02, z0, x1, h, z1, opt.ceil, { faces: { ny: 1 }, scale: 2 });
+  },
+  lamp(x, y, z, c = [1.2, 1, 0.75], r = 12, post = true) {
+    if (post) { World.box(x - 0.08, 0, z - 0.08, x + 0.08, y, z + 0.08, TILE.metal); }
+    World.deco(x - 0.25, y, z - 0.25, x + 0.25, y + 0.12, z + 0.25, TILE.metal);
+    World.deco(x - 0.18, y - 0.08, z - 0.18, x + 0.18, y, z + 0.18, TILE.glow, { unit: true, col: [1, 0.95, 0.8] });
+    World.env.lights = World.env.lights || []; World.env.lights.push({ p: [x, y - 0.4, z], c, r });
+  },
+  ceilingLight(x, y, z, c = [1, 0.95, 0.8], r = 9) {
+    World.deco(x - 0.4, y - 0.08, z - 0.12, x + 0.4, y, z + 0.12, TILE.glow, { unit: true });
+    World.env.lights = World.env.lights || []; World.env.lights.push({ p: [x, y - 0.5, z], c, r });
+  },
+  sandbags(x0, z0, x1, z1, h = 1.1) { World.box(x0, 0, z0, x1, h, z1, TILE.sandbag, { scale: 1.2 }); },
+  crate(x, z, s = 1, y = 0) { World.box(x - s / 2, y, z - s / 2, x + s / 2, y + s, z + s / 2, TILE.crate, { unit: true }); },
+  drum(x, z, tile = TILE.rust) { World.box(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3, tile, { scale: 1 }); World.deco(x - 0.31, 0.3, z - 0.31, x + 0.31, 0.34, z + 0.31, TILE.black); },
+  // military truck facing -Z (yaw 0) or +Z (flip)
+  truck(x, z, flip = false, cover = true) {
+    const f = flip ? -1 : 1;
+    const zc = (a, b) => [z + a * f, z + b * f];
+    let [a, b] = zc(-3.6, -1.6); World.box(x - 1.2, 0.6, Math.min(a, b), x + 1.2, 2.5, Math.max(a, b), TILE.stencil, { scale: 2.4 }); // cab
+    World.deco(x - 1.0, 1.6, Math.min(a, b) - 0.02, x + 1.0, 2.3, Math.min(a, b), TILE.window, { unit: true });
+    [a, b] = zc(-1.6, 3.4); World.box(x - 1.3, 0.6, Math.min(a, b), x + 1.3, 1.3, Math.max(a, b), TILE.helmet); // bed
+    if (cover) World.deco(x - 1.3, 1.3, Math.min(a, b), x + 1.3, 3.0, Math.max(a, b), TILE.canvas, { scale: 2 });
+    for (const zz of [-2.8, 0.6, 2.4]) for (const xx of [-1.15, 1.15]) World.deco(x + xx - 0.2, 0, z + zz * f - 0.5, x + xx + 0.2, 1.0, z + zz * f + 0.5, TILE.tyre);
+  },
+  fence(x0, z0, x1, z1, h = 2.6) {
+    const horiz = Math.abs(z1 - z0) < 0.01;
+    if (horiz) World.box(Math.min(x0, x1), 0, z0 - 0.05, Math.max(x0, x1), h, z0 + 0.05, TILE.fence, { scale: 2, see: true });
+    else World.box(x0 - 0.05, 0, Math.min(z0, z1), x0 + 0.05, h, Math.max(z0, z1), TILE.fence, { scale: 2, see: true });
+    const L = horiz ? Math.abs(x1 - x0) : Math.abs(z1 - z0), n = Math.ceil(L / 4);
+    for (let i = 0; i <= n; i++) { const t = i / n, px = lerp(x0, x1, t), pz = lerp(z0, z1, t); World.deco(px - 0.06, 0, pz - 0.06, px + 0.06, h + 0.2, pz + 0.06, TILE.metal); }
+  },
+  watchtower(x, z, h = 6, withStairs = false) {
+    for (const [dx, dz] of [[-2.4, -2.4], [2.4, -2.4], [-2.4, 2.4], [2.4, 2.4]]) World.box(x + dx - 0.15, 0, z + dz - 0.15, x + dx + 0.15, h, z + dz + 0.15, TILE.wood, { scale: 1 });
+    World.box(x - 3, h - 0.25, z - 3, x + 3, h, z + 3, TILE.wood, { scale: 1.5 });
+    World.box(x - 3, h, z - 3, x + 3, h + 1.1, z - 2.9, TILE.wood, { scale: 1.5 });
+    World.box(x - 3, h, z - 3, x - 2.9, h + 1.1, z + 3, TILE.wood, { scale: 1.5 });
+    World.box(x + 2.9, h, z - 3, x + 3, h + 1.1, z + 3, TILE.wood, { scale: 1.5 });
+    if (withStairs) { World.box(x - 3, h, z + 2.9, x + 0.2, h + 1.1, z + 3, TILE.wood, { scale: 1.5 }); World.box(x + 2.0, h, z + 2.9, x + 3, h + 1.1, z + 3, TILE.wood, { scale: 1.5 }); }
+    else World.box(x - 3, h, z + 2.9, x + 3, h + 1.1, z + 3, TILE.wood, { scale: 1.5 });
+    for (const [dx, dz] of [[-2.8, -2.8], [2.8, -2.8], [-2.8, 2.8], [2.8, 2.8]]) World.deco(x + dx - 0.08, h, z + dz - 0.08, x + dx + 0.08, h + 2.4, z + dz + 0.08, TILE.wood);
+    World.deco(x - 3.4, h + 2.4, z - 3.4, x + 3.4, h + 2.65, z + 3.4, TILE.corrugated, { top: TILE.corrugated });
+    if (withStairs) {
+      const n = Math.round(h / 0.3), sx0 = x + 0.4, sx1 = x + 1.9;
+      for (let i = 0; i < n; i++) { const zz = z + 3 + (n - i) * 0.38; World.box(sx0, i * 0.3, zz - 0.38, sx1, (i + 1) * 0.3, zz, TILE.wood, { scale: 1 }); }
+      World.box(sx0 - 0.08, 0, z + 3, sx0, h + 1, z + 3 + n * 0.38, TILE.wood, { scale: 1, see: true, faces: { px: 0, nx: 0, py: 0, ny: 0, pz: 0, nz: 0 } });
+      World.box(sx1, 0, z + 3, sx1 + 0.08, h + 1, z + 3 + n * 0.38, TILE.wood, { scale: 1, see: true, faces: { px: 0, nx: 0, py: 0, ny: 0, pz: 0, nz: 0 } });
+    }
+  },
+  flagpole(x, z, h = 9) {
+    World.box(x - 0.08, 0, z - 0.08, x + 0.08, h, z + 0.08, TILE.metal);
+    const d = { draw() { const t = World.time; for (let i = 0; i < 6; i++) { const w = Math.sin(t * 3 - i * 0.8) * 0.12 * (i / 6); GL.box(M4.chain(M4.T(x + 0.15 + i * 0.25, h - 0.6, z + w), M4.S(0.26, 1.0, 0.03)), TILE.flag, [1, 1, 1], [1, 1]); } } };
+    World.dyn.push(d);
+  },
+  // simple seeded random for repeatable forests
+  rng(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+};
+
+// a talkable NPC with cycling lines (or a function)
+function npcTalk(npc, label, lines, opt = {}) {
+  let i = 0, busy = false;
+  return Game.addInteract({ pos: () => npc.headPos(), r: 2.6, label, wide: true, use: async () => {
+    if (busy) return; busy = true;
+    const l = typeof lines === 'function' ? lines(i) : lines[i % lines.length]; i++;
+    for (const [who, text, c] of l) await say(who, text, null, c);
+    busy = false; if (opt.after) opt.after(i);
+  } });
+}
+
+// ================= ACT I CAMP: SZCZECIN ARMY BASE =================
+// Layout (metres): north is -Z. Barracks NW, mess hall NE, command tent north of the parade ground,
+// shooting range SE, vehicle yard SW, gate in the south fence.
+const CAMP = { bed: [-38.6, 0, -35.8], tent: [0, 0, -24], photo: [-29.65, 1.55, -37.79], boot: [-33.75, 0.2, -37.2] };
+
+function buildCamp1() {
+  const W = World;
+  // ground
+  W.ground(-120, -120, 120, 120, TILE.grass, 0, 5);
+  W.deco(-3.5, 0.01, -14, 3.5, 0.03, 60, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  W.deco(-16, 0.015, -18, 16, 0.035, 8, TILE.concrete, { scale: 3, faces: { py: 1 } });
+  W.deco(-40, 0.01, -21, -14, 0.03, -16, TILE.concrete, { scale: 3, faces: { py: 1 } });
+  W.deco(14, 0.01, -19, 40, 0.03, -15, TILE.concrete, { scale: 3, faces: { py: 1 } });
+  W.deco(-46, 0.01, 8, -12, 0.03, 44, TILE.mud, { scale: 3, faces: { py: 1 } });
+  // perimeter fence with gate
+  B.fence(-50, -50, 50, -50); B.fence(-50, -50, -50, 50); B.fence(50, -50, 50, 50);
+  B.fence(-50, 50, -5, 50); B.fence(5, 50, 50, 50);
+  B.watchtower(-46, -46); B.watchtower(46, -46); B.watchtower(-46, 46); B.watchtower(46, 46);
+  // gate: barrier + guard hut
+  W.deco(-4.8, 0.9, 49.9, 4.5, 1.05, 50.1, TILE.sign, { scale: 1, col: [1, 0.3, 0.3] });
+  W.box(6, 0, 46, 9, 2.6, 49, TILE.plaster, { scale: 2 }); W.deco(5.8, 2.6, 45.8, 9.2, 2.8, 49.2, TILE.roof);
+  W.deco(5.98, 1.1, 46.6, 6.0, 2.0, 48.4, TILE.window, { unit: true });
+  B.lamp(-5.5, 4.5, 50.8); B.lamp(5.5, 4.5, 51);
+  // parade ground: flag + lamps
+  B.flagpole(-10, -4);
+  B.lamp(-14, 5, -16); B.lamp(14, 5, -16); B.lamp(-14, 5, 6); B.lamp(14, 5, 6); B.lamp(-4.5, 5, 30); B.lamp(4.5, 5, 18);
+  // ---------- BARRACKS (brick, NW) ----------
+  const bx0 = -40, bx1 = -18, bz0 = -38, bz1 = -22, bh = 3.2;
+  B.building(bx0, bz0, bx1, bz1, bh, TILE.brick, { doors: [{ side: 's', a: -30, b: -28.6 }], windows: [{ side: 's', a: -37, b: -35, y0: 1.1, y1: 2.2 }, { side: 's', a: -24, b: -21, y0: 1.1, y1: 2.2 }, { side: 'n', a: -38, b: -36.5, y0: 1.3, y1: 2.3 }, { side: 'n', a: -23, b: -21, y0: 1.3, y1: 2.3 }], floor: TILE.floor, ceil: TILE.plaster, roofTile: TILE.roof });
+  // inner walls (plaster) along z = -30 with doors into the three rooms
+  const iw = (x0, z0, x1, z1) => W.box(x0, 0, z0, x1, bh, z1, TILE.plaster, { scale: 3 });
+  iw(-39.85, -30.1, -37.5, -29.9); iw(-36.3, -30.1, -32.4, -29.9); iw(-31.2, -30.1, -25.4, -29.9); iw(-24.2, -30.1, -18.15, -29.9);
+  W.box(-37.5, 2.3, -30.1, -36.3, bh, -29.9, TILE.plaster); W.box(-32.4, 2.3, -30.1, -31.2, bh, -29.9, TILE.plaster); W.box(-25.4, 2.3, -30.1, -24.2, bh, -29.9, TILE.plaster);
+  iw(-33.1, -37.85, -32.9, -30.1); iw(-26.1, -37.85, -25.9, -30.1);
+  B.ceilingLight(-36.2, bh, -34); B.ceilingLight(-29.5, bh, -34, [0.7, 0.65, 0.5], 6); B.ceilingLight(-22, bh, -34); B.ceilingLight(-34, bh, -26); B.ceilingLight(-24, bh, -26);
+  // Tony's room (x -40..-33): bed, locker with the boot, desk, poster
+  W.box(-39.8, 0, -37.7, -38.8, 0.45, -35.4, TILE.bunk, { scale: 1 }); W.deco(-39.78, 0.45, -37.65, -38.82, 0.6, -35.45, TILE.mattress, { scale: 1 });
+  W.deco(-39.7, 0.6, -37.6, -39.0, 0.72, -37.05, TILE.cloth); // pillow
+  // locker: open front so you can see inside (back, sides, top, shelf)
+  const lx0 = -34.4, lx1 = -33.2, lz0 = -37.85, lz1 = -37.2;
+  W.box(lx0, 0, lz0, lx1, 2.0, lz0 + 0.05, TILE.metal, { col: [0.6, 0.7, 0.6] }); W.box(lx0, 0, lz0, lx0 + 0.05, 2.0, lz1, TILE.metal, { col: [0.6, 0.7, 0.6] });
+  W.box(lx1 - 0.05, 0, lz0, lx1, 2.0, lz1, TILE.metal, { col: [0.6, 0.7, 0.6] }); W.box(lx0, 1.95, lz0, lx1, 2.0, lz1, TILE.metal, { col: [0.6, 0.7, 0.6] });
+  W.deco(lx0, 1.3, lz0, lx1, 1.34, lz1, TILE.metal, { col: [0.6, 0.7, 0.6] }); W.deco(lx0 + 0.1, 1.34, lz0 + 0.1, lx1 - 0.1, 1.5, lz1 - 0.1, TILE.camo); // folded uniform
+  W.deco(lx1 - 0.02, 0, lz1, lx1 + 0.55, 2.0, lz1 + 0.04, TILE.metal, { col: [0.6, 0.7, 0.6] }); // open door
+  // boots at the bottom of the locker (the MASA patch is inside the left one)
+  W.deco(-34.25, 0.02, -37.75, -33.95, 0.28, -37.35, TILE.black); W.deco(-33.85, 0.02, -37.75, -33.55, 0.28, -37.35, TILE.black);
+  W.box(-36.4, 0, -37.85, -35.0, 0.78, -37.1, TILE.wood, { scale: 1 }); W.deco(-36.2, 0.78, -37.7, -35.6, 0.8, -37.3, TILE.paper, { unit: true });
+  W.deco(-38.6, 1.2, -37.84, -37.6, 2.2, -37.82, TILE.poster, { unit: true });
+  W.deco(-33.12, 1.0, -33.5, -33.1, 1.7, -32.8, TILE.map, { unit: true });
+  // storeroom (x -33..-26): shelves, crates, and the hidden Saturn photo half behind a shelf and a map
+  W.box(-32.85, 0, -37.8, -29.75, 2.3, -37.0, TILE.wood, { scale: 1 }); // tall shelf, hides most of the wall
+  for (let y = 0.5; y < 2.2; y += 0.55) W.deco(-32.8, y, -37.0, -29.8, y + 0.04, -36.98, TILE.wood);
+  B.crate(-32.2, -36.2, 0.6, 2.3); B.crate(-27, -31, 1); B.crate(-27, -32.1, 0.9); B.crate(-27.1, -31.2, 0.7, 1);
+  B.drum(-27.2, -37);
+  W.deco(-29.75, 0.7, -37.84, -28.6, 2.2, -37.82, TILE.map, { unit: true, col: [0.85, 0.85, 0.8] }); // map half covering the photo
+  // other bunk room (x -26..-18)
+  for (const z of [-37.5, -34.5]) { W.box(-25.6, 0, z, -23.6, 0.45, z + 1, TILE.bunk); W.deco(-25.6, 0.45, z, -23.6, 0.58, z + 1, TILE.mattress); W.box(-25.6, 1.4, z, -23.6, 1.5, z + 1, TILE.bunk); W.deco(-25.6, 1.5, z, -23.6, 1.62, z + 1, TILE.mattress); }
+  W.box(-19.2, 0, -37.8, -18.3, 2, -36.6, TILE.metal, { col: [0.6, 0.7, 0.6] });
+  // common room: lockers row, table, notice board
+  for (let x = -39.5; x < -36; x += 0.9) W.box(x, 0, -24.0, x + 0.85, 2.0, -22.3, TILE.metal, { col: [0.55, 0.65, 0.55] });
+  W.box(-32, 0, -27.2, -28, 0.78, -25.6, TILE.wood, { scale: 1 }); W.deco(-31, 0.78, -26.8, -30.4, 0.8, -26.2, TILE.paper, { unit: true });
+  W.deco(-21.5, 1.2, -29.88, -19.5, 2.2, -29.86, TILE.paper, { unit: true, col: [0.9, 0.85, 0.7] });
+  // ---------- MESS HALL (NE) ----------
+  const mx0 = 16, mx1 = 38, mz0 = -36, mz1 = -20, mh = 3.4;
+  B.building(mx0, mz0, mx1, mz1, mh, TILE.corrugated, { doors: [{ side: 's', a: 25.5, b: 27.5 }], windows: [{ side: 's', a: 18, b: 22, y0: 1.1, y1: 2.2 }, { side: 's', a: 31, b: 35, y0: 1.1, y1: 2.2 }, { side: 'e', a: -32, b: -28, y0: 1.2, y1: 2.2 }], floor: TILE.tile, ceil: TILE.plaster, roofTile: TILE.corrugated, scale: 3 });
+  B.ceilingLight(21, mh, -28); B.ceilingLight(31, mh, -28); B.ceilingLight(26, mh, -33, [1.1, 0.9, 0.6], 8);
+  for (const [x, z] of [[20, -26], [20, -30], [31, -26], [31, -30]]) { W.box(x - 2, 0, z - 0.6, x + 2, 0.76, z + 0.6, TILE.wood, { scale: 1 }); W.box(x - 2, 0, z - 1.3, x + 2, 0.45, z - 0.9, TILE.wood); W.box(x - 2, 0, z + 0.9, x + 2, 0.45, z + 1.3, TILE.wood); }
+  W.box(22, 0, -35.8, 32, 0.95, -34.6, TILE.metal, { col: [0.8, 0.8, 0.8] }); // kitchen counter
+  W.deco(25, 0.95, -35.6, 25.9, 1.3, -34.9, TILE.metal, { col: [0.5, 0.5, 0.5] }); W.deco(25.1, 1.3, -35.5, 25.8, 1.33, -35.0, TILE.black); // pot
+  W.deco(28, 0.95, -35.6, 29.5, 1.05, -34.9, TILE.metal);
+  W.deco(16.2, 1.5, -29.2, 16.3, 2.4, -27.6, TILE.black); W.deco(16.31, 1.58, -29.1, 16.33, 2.32, -27.7, TILE.tv, { unit: true, faces: { px: 1 } }); // TV on west wall
+  W.deco(37.8, 1.2, -25, 37.9, 2.4, -22, TILE.poster, { unit: true });
+  // ---------- COMMAND TENT ----------
+  const tx0 = -6, tx1 = 6, tz0 = -32, tz1 = -22, th = 3.2;
+  B.building(tx0, tz0, tx1, tz1, 2.4, TILE.canvas, { doors: [{ side: 's', a: -1.5, b: 1.5 }], roof: false, floor: TILE.wood, t: 0.15 });
+  World.mb.slope([tx0 - 0.3, 2.4, tz1 + 0.3], [0, th + 0.6, tz1 + 0.3], [0, th + 0.6, tz0 - 0.3], [tx0 - 0.3, 2.4, tz0 - 0.3], TILE.canvas, [1, 1, 1], 4, 2);
+  World.mb.slope([0, th + 0.6, tz1 + 0.3], [tx1 + 0.3, 2.4, tz1 + 0.3], [tx1 + 0.3, 2.4, tz0 - 0.3], [0, th + 0.6, tz0 - 0.3], TILE.canvas, [1, 1, 1], 4, 2);
+  World.mb.slope([tx0 - 0.3, 2.4, tz0 - 0.3], [0, th + 0.6, tz0 - 0.3], [0, th + 0.6, tz1 + 0.3], [tx0 - 0.3, 2.4, tz1 + 0.3], TILE.canvas, [0.6, 0.6, 0.6], 4, 2);
+  World.mb.slope([tx1 + 0.3, 2.4, tz0 - 0.3], [tx1 + 0.3, 2.4, tz1 + 0.3], [0, th + 0.6, tz1 + 0.3], [0, th + 0.6, tz0 - 0.3], TILE.canvas, [0.6, 0.6, 0.6], 4, 2);
+  // gables
+  World.mb.tri([tx0 - 0.3, 2.4, tz1 + 0.3], [tx1 + 0.3, 2.4, tz1 + 0.3], [0, th + 0.6, tz1 + 0.3], [0, 0, 1], [0, 1], [3, 1], [1.5, 0], TILE.canvas, [0.9, 0.9, 0.9]);
+  World.mb.tri([tx1 + 0.3, 2.4, tz0 - 0.3], [tx0 - 0.3, 2.4, tz0 - 0.3], [0, th + 0.6, tz0 - 0.3], [0, 0, -1], [0, 1], [3, 1], [1.5, 0], TILE.canvas, [0.8, 0.8, 0.8]);
+  W.box(-2, 0, -29.5, 2, 0.8, -27.5, TILE.wood, { scale: 1 }); W.deco(-1.8, 0.8, -29.3, 1.8, 0.82, -27.7, TILE.map, { unit: true });
+  W.deco(-5.8, 0.8, -31.8, -5.82, 2.0, -29.5, TILE.map, { unit: true }); W.deco(4, 0, -31.5, 5.6, 1.8, -30.8, TILE.metal, { col: [0.5, 0.55, 0.5] });
+  B.ceilingLight(0, 3.6, -27, [1.1, 0.95, 0.7], 9);
+  // ---------- SHOOTING RANGE (SE) ----------
+  W.deco(16, 0.01, 8, 46, 0.03, 48, TILE.dirt, { scale: 3, faces: { py: 1 } });
+  W.box(18, 0, 11.6, 44, 0.9, 12.4, TILE.wood, { scale: 1.5 }); // firing line bench
+  W.box(16, 0, 46, 46, 4, 48, TILE.sandbag, { scale: 1.2 }); // backstop berm
+  W.box(15.6, 0, 8, 16, 2.2, 48, TILE.sandbag, { scale: 1.2 });
+  W.box(30, 0, 8.5, 33, 1.0, 9.5, TILE.wood); W.deco(30.2, 1.0, 8.7, 31, 1.02, 9.3, TILE.paper, { unit: true }); // range table
+  B.lamp(18, 5, 10); B.lamp(44, 5, 10);
+  // ---------- VEHICLE YARD (SW) ----------
+  B.truck(-38, 20); B.truck(-30, 22); B.truck(-22, 26, true, false);
+  for (const [x, z] of [[-44, 36], [-43.2, 36.6], [-44.2, 37.4], [-43.4, 38.3], [-44.3, 39.2], [-42.4, 37.4]]) B.drum(x, z);
+  B.crate(-20, 38, 1.2); B.crate(-18.6, 38.2, 1); B.crate(-19.4, 38.1, 0.8, 1.2); B.crate(-16, 14, 1.2); B.crate(-16.2, 15.4, 1);
+  B.sandbags(-48, 28, -46, 32, 1.2);
+  // fuel shed
+  W.box(-48, 0, 40, -46.5, 2.4, 46, TILE.corrugated, { scale: 2 });
+  // armoury cage outside the barracks
+  W.box(-16.5, 0, -21.5, -14, 2.2, -21.3, TILE.fence, { see: true }); W.box(-16.5, 0, -21.5, -16.3, 2.2, -19.5, TILE.fence, { see: true });
+  W.box(-16.2, 0, -21.3, -14.2, 1.8, -20.9, TILE.wood, { scale: 1 }); for (let i = 0; i < 4; i++) W.deco(-16 + i * 0.5, 0.6, -20.95, -15.9 + i * 0.5, 1.7, -20.85, TILE.black);
+  // trees outside the fence
+  const r = B.rng(42);
+  for (let i = 0; i < 90; i++) { const a = r() * TAU, d = 56 + r() * 50; World.tree(Math.cos(a) * d, Math.sin(a) * d, 8 + r() * 6); }
+  for (let i = 0; i < 6; i++) World.tree(-12 + r() * 2 + (i % 2) * 24, -44 + i * 1.5, 6 + r() * 2, { w: 0.8 });
+}
+
+Levels.camp1Backdrop = () => {
+  World.reset(Levels.camp1.env()); buildCamp1(); World.build(); World.player = null;
+  addCampPeople(true);
+};
+
+function addCampPeople(backdrop) {
+  const A = (o) => { const s = new Soldier(Object.assign({ team: 'npc' }, o)); World.actors.push(s); return s; };
+  const p = {};
+  p.marek = A({ x: 26.5, z: -34, yaw: 0, look: LOOKS.marek(), armed: false, name: 'Marek', idle: (s, dt) => { s.aimPose = 0.6 + Math.sin(World.time * 3) * 0.1; } });
+  p.damian = A({ x: 31, z: -27.6, yaw: PI, look: LOOKS.damian(), armed: false, name: 'Damian', crouch: true });
+  p.kuba = A({ x: -26.5, z: -19.8, yaw: PI * 0.8, look: LOOKS.kuba(), armed: false, name: 'Kuba' });
+  p.ola = A({ x: 31.2, z: 10.6, yaw: PI, look: LOOKS.ola(), name: 'Ola' });
+  p.kapitan = A({ x: 0.5, z: -30.2, yaw: 0, look: LOOKS.kapitan(), armed: false, name: 'Kapitan' });
+  A({ x: 2, z: 49, yaw: PI, look: LOOKS.soldier() });
+  A({ x: -8, z: 8, look: LOOKS.soldier(), wander: [-4, 8, 10] });
+  A({ x: 10, z: -10, look: LOOKS.soldier(), wander: [6, -6, 10], armed: false });
+  A({ x: -30, z: 30, look: LOOKS.soldier(), wander: [-30, 28, 6], armed: false });
+  A({ x: 21, z: -29, yaw: PI / 2, look: LOOKS.soldier(), armed: false, crouch: true });
+  if (backdrop) p.kapitan.pos = [-2, 0, -12];
+  return p;
+}
+
+Levels.camp1 = {
+  name: 'Act I — Szczecin Army Base', isCamp: true, ambience: 'day',
+  env: () => ({ sun: [0.85, -0.35, 0.25], sunCol: [0.85, 0.6, 0.38], amb: [0.38, 0.35, 0.36], fog: [0.48, 0.4, 0.36], fogD: 0.011, sky: [0.5, 0.41, 0.36], lights: [] }),
+  build() { buildCamp1(); },
+  spawn(cp) { return cp === 0 ? [-38.3, 0, -34.6, -2.85] : [-29.3, 0, -18.5, PI]; },
+  loadout(pl) { const w = Save.data.progress.loadout || 'beryl'; if (w !== 'beryl') pl.setLoadout(w); pl.armed = true; },
+  async script(cp, g) {
+    const P = addCampPeople(false), pl = World.player, prog = Save.data.progress;
+    const afterM1 = prog.mission >= 1;
+    // ---- intro: waking up in Tony's bunk ----
+    if (cp === 0) {
+      Game.cutscene = true; pl.locked = true;
+      Game.cam = { p: [-39.3, 0.95, -36.3], yaw: PI, pitch: 1.3, fov: 65 };
+      await Game.fade(0, 0.5); await wait(1.2);
+      await say('', '(A bugle outside. Somebody laughing in the corridor.)', 2.6, '#8d887a');
+      const from = { p: Game.cam.p.slice(), pitch: Game.cam.pitch, yaw: Game.cam.yaw }, to = pl.eye();
+      for (let t = 0; t <= 1; t += 1 / 60) { const k = t * t * (3 - 2 * t); Game.cam.p = [lerp(from.p[0], to[0], k), lerp(from.p[1], to[1], k), lerp(from.p[2], to[2], k)]; Game.cam.pitch = lerp(from.pitch, 0, k); Game.cam.yaw = from.yaw + angDiff(from.yaw, pl.yaw) * k; await wait(1 / 60); }
+      Game.cam = null; Game.cutscene = false; pl.locked = false;
+      UI.hint(Input.touch ? 'Left side of the screen to move, drag the right side to look.' : 'Mouse to look, WASD to move. Click the game to capture the mouse.', 6);
+      await wait(2);
+      say('Kuba', 'WAS! You alive in there? Kapitan wants you in the command tent. Like, now-ish.', null, COL.kuba);
+    } else await Game.fade(0, 1.2);
+    // ---- objective ----
+    if (!afterM1) Game.objective('Report to Kapitan Zieliński in the command tent', [0, 0, -27]);
+    else Game.objective('Talk to Kapitan Zieliński', [0, 0, -27]);
+    // ---- secrets: the MASA patch and the Saturn photo ----
+    if (!Save.data.trophies.patch) {
+      const it = Game.addInteract({ pos: [-34.1, 0.25, -37.55], r: 2.1, label: 'Check the boot', use: async () => {
+        it.enabled = false; Audio.pickup(); pl.locked = true; Game.flags.patchView = true;
+        await say('', 'Something stuffed inside the boot. A cloth patch. "MASA — MISSION 2017".', 3.5, '#8d887a');
+        Game.flags.patchView = false; pl.locked = false; Game.trophy('patch');
+      } });
+      World.dyn.push({ draw() { if (!Game.flags.patchView) return; const c = GL.cam, d = dirOf(c.yaw, c.pitch); GL.box(M4.chain(M4.T(c.x + d[0] * 0.5, c.y + d[1] * 0.5 - 0.03, c.z + d[2] * 0.5), M4.RY(c.yaw), M4.RX(c.pitch), M4.S(0.22, 0.22, 0.004)), TILE.masa, [1, 1, 1], [1, 1], 0.4); } });
+    }
+    if (!Save.data.trophies.photo) {
+      const photo = { p: CAMP.photo.slice(), rot: 0, sc: 1, fallV: 0, state: 'wall', draw() {
+        if (this.state === 'gone') return;
+        GL.box(M4.chain(M4.T(this.p[0], this.p[1], this.p[2]), M4.RZ(this.rot), M4.RX(this.rx || 0), M4.S(0.42 * this.sc, 0.42 * this.sc, this.state === 'wall' ? 0.006 : 0.006 + (1 - this.sc) * 0.2)), TILE.saturn, [1, 1, 1], [1, 1], 0.15);
+      }, update(dt) { if (this.state === 'fall') { this.fallV -= 9 * dt; this.p[1] += this.fallV * dt; this.p[2] += dt * 0.4; this.rot += dt * 5; this.rx = (this.rx || 0) + dt * 3; if (this.p[1] < 0.05) { this.p[1] = 0.05; this.state = 'floor'; } } } };
+      World.dyn.push(photo);
+      // hands that reach up in the cutscene
+      const hands = { t: -1, draw() { if (this.t < 0) return; const c = GL.cam, k = Math.min(1, this.t * 2.5); for (const sx of [-1, 1]) { const off = [sx * 0.12, -0.35 + k * 0.25, -0.35 - k * 0.08]; const m = M4.chain(M4.T(c.x, c.y, c.z), M4.RY(c.yaw), M4.RX(c.pitch), M4.T(off[0], off[1], off[2])); GL.box(M4.chain(m, M4.S(0.07, 0.06, 0.09)), TILE.skin, [0.95, 0.82, 0.75]); GL.box(M4.chain(m, M4.T(sx * 0.02, -0.05, 0.16), M4.S(0.08, 0.08, 0.26)), TILE.camo); } } };
+      World.dyn.push(hands);
+      const it = Game.addInteract({ pos: CAMP.photo, r: 1.7, label: 'Look at the photo', use: async () => {
+        it.enabled = false; Game.cutscene = true; pl.locked = true;
+        const e = pl.eye(), want = M4.lookAt(e, CAMP.photo);
+        Game.cam = { p: e, yaw: pl.yaw, pitch: pl.pitch, fov: SET().fov };
+        for (let t = 0; t <= 1; t += 1 / 40) { Game.cam.yaw = lerp(pl.yaw, pl.yaw + angDiff(pl.yaw, want.yaw), t); Game.cam.pitch = lerp(pl.pitch, want.pitch, t); Game.cam.fov = lerp(SET().fov, 38, t); await wait(1 / 60); }
+        await wait(1.6);
+        hands.t = 0; for (let i = 0; i < 30; i++) { hands.t += 1 / 30; await wait(1 / 60); }
+        Audio.rip(); photo.state = 'crumple';
+        for (let i = 0; i < 25; i++) { photo.sc = 1 - i / 25 * 0.75; photo.rot += 0.2; await wait(1 / 60); }
+        photo.state = 'fall'; hands.t = -1;
+        for (let t = 0; t <= 1; t += 1 / 30) { Game.cam.fov = lerp(38, SET().fov, t); await wait(1 / 60); }
+        await say('Tony', "That's harmful.", 2.4, COL.tony);
+        Game.cam = null; Game.cutscene = false; pl.locked = false;
+        Game.trophy('photo');
+      } });
+    }
+    Game.placeGold('camp1', -44.8, 0.15, 37.9);
+    // ---- squad chat ----
+    npcTalk(P.marek, 'Talk to Marek', i => {
+      if (afterM1) return [[['Marek', 'Eat, Was. Whatever happens tomorrow, you fight it on a full stomach.', COL.marek]], [['Marek', "Bigos. Same as yesterday. It's better on the second day. Like soldiers.", COL.marek]]][i % 2];
+      return [
+        [['Marek', 'Was! Bigos. Eat. You look like a ghost.', COL.marek]],
+        [['Tony', 'Can I get some more?', COL.tony], ['Marek', 'Second helping? Finally, someone in this army with taste.', COL.marek]],
+        [['Marek', "Grandmother's recipe. Don't tell the Kapitan the sausage is German.", COL.marek]]
+      ][Math.min(i, 2)];
+    }, { after: n => { if (n >= 2) Game.trophy('bigos'); } });
+    npcTalk(P.damian, 'Talk to Damian', [
+      [['Damian', "Radio's been weird all day. German military chatter. Loads of it. All coded.", COL.damian]],
+      [['Damian', "Kyiv's in its third month of siege. My cousin's still there. She says it's quiet some nights. Then it isn't.", COL.damian]],
+      [['Damian', 'Do you think they would actually invade? Like, actually actually?', COL.damian], ['Tony', 'Eat your soup, Damian.', COL.tony]]
+    ]);
+    npcTalk(P.kuba, 'Talk to Kuba', afterM1 ? [
+      [['Kuba', "They just... drove in. Like it was a parade. Where was Warsaw? Where was anyone?", COL.kuba]],
+      [['Kuba', "If they come for Szczecin, I'm not running again, Tony. I swear.", COL.kuba]]
+    ] : [
+      [['Kuba', "They say Müller's tanks are parked right on the border. Just sitting there. Engines warm.", COL.kuba]],
+      [['Kuba', "If it kicks off, I'm not dying in Szczecin. I'm dying somewhere nice. Sopot. On a beach.", COL.kuba]],
+      [['Kuba', "You ever think the government would just... leave us? If it came to it?", COL.kuba], ['Tony', 'No.', COL.tony], ['Kuba', 'Yeah. Me neither.', COL.kuba]]
+    ]);
+    npcTalk(P.ola, 'Talk to Ola', [
+      [['Ola', 'Range is open, Sergeant. Ten targets, twenty seconds. Use the table.', COL.ola]],
+      [['Ola', "Wind's from the west tonight. Smells like diesel. A lot of diesel.", COL.ola]]
+    ]);
+    // ---- the news on the TV ----
+    let newsBusy = false;
+    Game.addInteract({ pos: [16.5, 1.95, -28.4], r: 3.2, label: 'Watch the news', wide: true, use: async () => {
+      if (newsBusy) return; newsBusy = true;
+      const lines = [
+        "...German People's Front leader Franz Müller told crowds in Berlin that the 'liberation of Europe' has only just begun...",
+        '...Russian forces continue the siege of Kyiv. Aid convoys have again been turned back...',
+        '...fighting across the Middle East has spread overnight. Oil is above two hundred dollars a barrel...',
+        '...France and Italy have closed their borders. NATO ministers ended talks in Brussels without agreement...',
+        '...Warsaw insists there is no threat to Polish territory. And now, the weather. Fog on the coast.'
+      ];
+      for (const l of lines) await say('TV', l, null, COL.tv);
+      Game.trophy('news'); newsBusy = false;
+    } });
+    // ---- loadout ----
+    const guns = ['beryl', 'glauberyt', 'mossberg'];
+    Game.addInteract({ pos: [-15.2, 1.2, -21], r: 2.2, label: () => `Swap rifle (now: ${WEAPONS[pl.loadout[0]].name})`, use: () => {
+      const n = guns[(guns.indexOf(pl.loadout[0]) + 1) % guns.length]; pl.setLoadout(n); pl.cur = 0; pl.swapT = 0.45; Save.data.progress.loadout = n; Save.write(); Audio.reload(1);
+      UI.toast(WEAPONS[n].name, 'Primary weapon', '#cfc8b0', 2);
+    } });
+    // ---- shooting range challenge ----
+    setupRange(pl);
+    // ---- the Kapitan: starts the next mission ----
+    let talking = false;
+    Game.addInteract({ pos: () => P.kapitan.headPos(), r: 4.6, wide: true, label: afterM1 ? 'Talk to the Kapitan' : 'Report to the Kapitan', use: async () => {
+      if (talking) return; talking = true;
+      if (afterM1) {
+        await say('Kapitan', 'Was. You made it back. Good.', null, COL.kapitan);
+        await say('Kapitan', "Müller's columns will reach the harbour by morning. Get some sleep.", null, COL.kapitan);
+        await say('', 'Mission 2 — Harbour of Fire — is coming in the next update.', 4, '#f2c94c');
+        talking = false; return;
+      }
+      Game.marker = null; pl.locked = true;
+      await say('Kapitan', 'Was. Good. Sit.', null, COL.kapitan);
+      await say('Kapitan', 'Border Guard lost contact with the Kołbaskowo checkpoint an hour ago. Probably the radio. Probably.', null, COL.kapitan);
+      await say('Kapitan', 'You, Kowalczyk, Lis and Nowak. Drive out, walk the line, check the tower. Wiśniewska will meet you up there with a rifle.', null, COL.kapitan);
+      await say('Tony', 'And if something moves on the German side?', null, COL.tony);
+      await say('Kapitan', 'Then you call it in. You do not start World War Three, Sergeant.', null, COL.kapitan);
+      await Game.fade(1, 1);
+      Game.load('m1');
+    } });
+  },
+  update(dt) { if (rangeState) rangeState.update(dt); }
+};
+
+// ---------- range: 10 pop-up targets, 20 seconds ----------
+let rangeState = null;
+function setupRange(pl) {
+  const spots = [[20, 18], [24, 24], [28, 16], [32, 30], [36, 20], [40, 26], [22, 36], [30, 40], [38, 38], [43, 33]];
+  const R = rangeState = { targets: [], active: false, t: 0, hits: 0, best: Save.data.progress.rangeBest || null };
+  for (const [x, z] of spots) {
+    const tg = { x, z, up: 0, want: 0, hitT: 0,
+      draw() { const a = (1 - this.up) * PI / 2; const b = M4.chain(M4.T(this.x, 0, this.z), M4.RX(-a)); GL.box(M4.chain(b, M4.T(0, 0.6, 0), M4.S(0.06, 1.2, 0.06)), TILE.wood); GL.box(M4.chain(b, M4.T(0, 1.35, 0), M4.S(0.7, 0.9, 0.05)), TILE.target, this.hitT > 0 ? [1, 0.5, 0.5] : [1, 1, 1]); },
+      hit(o, d, maxT) { if (this.up < 0.9) return false; const t = World.rayBox(o, d, [this.x - 0.35, 0.9, this.z - 0.05], [this.x + 0.35, 1.8, this.z + 0.05], maxT); if (t < 0) return false; World.impact([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t], [0, 0, -1]); if (R.active && this.want) { this.want = 0; this.hitT = 0.4; R.hits++; Audio.hit(); UI.hitMarker = 0.2; Audio.tone(500, 0.1, 0.15, 'square'); } return true; }
+    };
+    R.targets.push(tg); World.dyn.push(tg); Game.targets.push(tg);
+  }
+  R.update = dt => {
+    for (const t of R.targets) { t.up += ((t.want ? 1 : 0) - t.up) * clamp(dt * 8, 0, 1); t.hitT -= dt; }
+    if (!R.active) return;
+    R.t += dt; Game.objExtra = `Range: ${R.hits} / 10   ${Math.max(0, 20 - R.t).toFixed(1)}s`;
+    if (R.hits >= 10) { R.active = false; const tt = R.t.toFixed(2); Game.objExtra = ''; say('Ola', `${tt} seconds. Not bad, Sergeant.`, 3, COL.ola); if (!R.best || R.t < R.best) { R.best = R.t; Save.data.progress.rangeBest = R.t; Save.write(); } Game.trophy('range'); }
+    else if (R.t > 20) { R.active = false; for (const t of R.targets) t.want = 0; Game.objExtra = ''; say('Ola', `${R.hits} out of 10. Again?`, 3, COL.ola); }
+  };
+  Game.addInteract({ pos: [31.5, 1.1, 9], r: 2.4, wide: true, label: () => R.active ? 'Range in progress' : `Start the range challenge${R.best ? ' (best ' + R.best.toFixed(1) + 's)' : ''}`, use: async () => {
+    if (R.active) return; R.hits = 0; R.t = 0; for (const t of R.targets) t.want = 0;
+    say('Ola', 'Three... two... one...', 2.2, COL.ola); await wait(2.2);
+    Audio.tone(900, 0.3, 0.2, 'square'); R.active = true; for (const t of R.targets) t.want = 1;
+  } });
+}
+
+// ================= MISSION 1: BORDER WATCH =================
+// Night, near the Oder. The road runs north (-Z) from the truck (z 0) to the checkpoint (z -60),
+// the watchtower (-18, -80), the sandbag line (z -100) and the bridge into Germany (z -118..-140).
+const M1 = { truck: [2.5, 0, 2], checkpoint: [0, 0, -60], tower: [-18, 6, -80], line: [0, 0, -99], bridgeZ0: -118, bridgeZ1: -140 };
+
+function buildM1() {
+  const W = World;
+  // ground on our side and the German side; river between
+  W.ground(-120, M1.bridgeZ0, 120, 60, TILE.grass, 0, 5, [0.85, 0.9, 0.85]);
+  W.ground(-120, -260, 120, M1.bridgeZ1, TILE.grass, 0, 5, [0.8, 0.85, 0.8]);
+  W.box(-120, -3, M1.bridgeZ1, 120, -1.6, M1.bridgeZ0, TILE.mud, { scale: 3 }); // riverbed
+  W.deco(-120, -0.9, M1.bridgeZ1, 120, -0.85, M1.bridgeZ0, TILE.water, { scale: 3, faces: { py: 1 }, col: [0.7, 0.8, 0.9] });
+  W.box(-120, -1.6, M1.bridgeZ0 - 0.5, 120, 0, M1.bridgeZ0, TILE.mud, { scale: 2 }); W.box(-120, -1.6, M1.bridgeZ1, 120, 0, M1.bridgeZ1 + 0.5, TILE.mud, { scale: 2 });
+  W.wall(-120, 0, M1.bridgeZ0 - 0.6, -4.2, 3, M1.bridgeZ0 - 0.4); W.wall(4.2, 0, M1.bridgeZ0 - 0.6, 120, 3, M1.bridgeZ0 - 0.4); // keep Tony out of the river
+  // road
+  W.deco(-3.2, 0.01, M1.bridgeZ0, 3.2, 0.03, 30, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  W.deco(-0.08, 0.035, M1.bridgeZ0, 0.08, 0.04, 30, TILE.plain, { scale: 4, faces: { py: 1 }, col: [0.7, 0.68, 0.55] });
+  W.deco(-3.2, 0.01, -260, 3.2, 0.03, M1.bridgeZ1, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  // bridge
+  W.box(-4, -0.6, M1.bridgeZ1 - 0.5, 4, 0.02, M1.bridgeZ0 + 0.5, TILE.concrete, { scale: 3 });
+  W.box(-4.2, 0, M1.bridgeZ1, -3.9, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 }); W.box(3.9, 0, M1.bridgeZ1, 4.2, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 });
+  for (const z of [-122, -129, -136]) W.deco(-3.6, -2.5, z - 0.6, 3.6, -0.6, z + 0.6, TILE.concrete);
+  // the truck at the start
+  B.truck(M1.truck[0], M1.truck[2] + 2, true);
+  World.env.lights.push({ p: [M1.truck[0], 1.2, M1.truck[2] + 8], c: [1.2, 1.1, 0.85], r: 18 }); World.env.lights.push({ p: [M1.truck[0], 3, M1.truck[2] - 2], c: [0.5, 0.5, 0.45], r: 10 });
+  for (const dx of [-0.9, 0.9]) World.deco(M1.truck[0] + dx - 0.2, 0.9, M1.truck[2] + 5.6, M1.truck[0] + dx + 0.2, 1.15, M1.truck[2] + 5.66, TILE.glow, { unit: true });
+  // ---- checkpoint ----
+  const cz = M1.checkpoint[2];
+  W.box(6, 0, cz - 4, 11, 2.7, cz + 2, TILE.plaster, { scale: 2 }); W.deco(5.8, 2.7, cz - 4.2, 11.2, 2.95, cz + 2.2, TILE.roof, { top: TILE.roof });
+  W.deco(5.98, 1.1, cz - 3, 6.0, 2.1, cz - 0.6, TILE.window, { unit: true });
+  W.deco(5.6, 0, cz - 3.4, 6.0, 0.9, cz - 0.4, TILE.wood, { col: [0.8, 0.8, 0.8] }); W.deco(5.7, 0.9, cz - 2.2, 5.98, 0.92, cz - 1.6, TILE.paper, { unit: true });
+  W.deco(-4.6, 0, cz + 0.1, -4.3, 1.0, cz + 0.4, TILE.metal); W.deco(-4.3, 0.85, cz + 0.15, 4.5, 1.0, cz + 0.35, TILE.sign, { col: [1, 0.35, 0.3] }); // barrier
+  W.deco(-6.5, 0, cz + 3, -6.3, 2.6, cz + 3.2, TILE.metal); W.deco(-7.4, 1.6, cz + 3.18, -5.4, 2.6, cz + 3.2, TILE.sign, { unit: true });
+  B.sandbags(-9, cz - 3, -5, cz - 2); B.sandbags(5, cz - 7, 9, cz - 6);
+  B.lamp(-5, 5, cz - 1, [1.4, 1.25, 0.9], 16); B.lamp(5, 5, cz - 5, [1.4, 1.25, 0.9], 16);
+  W.box(-11, 0, cz + 6, -8, 1.4, cz + 9, TILE.crate, { unit: true });
+  // ---- watchtower (with stairs) ----
+  B.watchtower(M1.tower[0], M1.tower[2], 6, true);
+  B.lamp(M1.tower[0] + 2.6, 8.2, M1.tower[2] - 2.6, [1, 0.95, 0.8], 10, false);
+  W.deco(M1.tower[0] - 0.3, 6, M1.tower[2] - 2.6, M1.tower[0] + 0.3, 7.1, M1.tower[2] - 2.0, TILE.metal); // binocular stand
+  W.deco(M1.tower[0] - 0.25, 7.1, M1.tower[2] - 2.6, M1.tower[0] + 0.25, 7.3, M1.tower[2] - 2.3, TILE.black);
+  // ---- sandbag line & cover near the bridge ----
+  const lz = -100;
+  B.sandbags(-12, lz - 0.6, -4.5, lz + 0.6); B.sandbags(-2, lz - 0.6, 2, lz + 0.6); B.sandbags(4.5, lz - 0.6, 12, lz + 0.6);
+  B.sandbags(-13, lz - 0.6, -12, lz + 5); B.sandbags(12, lz - 0.6, 13, lz + 5);
+  B.crate(-8, lz + 3, 1); B.crate(9, lz + 2.4, 1.1); B.drum(6, lz + 3); B.drum(-3, lz + 4);
+  // cover on the bridge approach (the enemy uses it)
+  W.box(-2.5, 0, -111, 1.2, 1.4, -107.5, TILE.rust, { scale: 2 }); W.deco(-2.3, 1.4, -110.6, 1.0, 1.9, -108.6, TILE.black); // burnt car
+  for (const x of [-9, -5.5, 5.5, 9]) W.box(x - 1, 0, -114.4, x + 1, 0.9, -113.6, TILE.concrete);
+  // ---- German side: vehicles with headlights (seen through the binoculars) ----
+  for (let i = 0; i < 6; i++) B.truck(-14 + i * 5.6, -170 - (i % 2) * 8, false);
+  for (let i = 0; i < 10; i++) W.deco(-30 + i * 6, 0.2, -200 - (i % 3) * 6, -28.5 + i * 6, 1.6, -197 - (i % 3) * 6, TILE.greycamo);
+  // ---- forest on both sides of the road ----
+  const r = B.rng(1337);
+  for (let i = 0; i < 260; i++) {
+    const x = (r() < 0.5 ? -1 : 1) * (9 + r() * 70), z = 40 - r() * 155;
+    if (Math.abs(x - M1.tower[0]) < 7 && Math.abs(z - M1.tower[2]) < 12) continue;
+    if (x > 4 && x < 14 && z > -70 && z < -52) continue;
+    if (Math.abs(z - lz) < 6 && Math.abs(x) < 16) continue;
+    if (z < M1.bridgeZ0 + 3) continue;
+    if (z < -84 && x > -42 && x < 16) continue; // keep the view from the tower to the bridge open
+    World.tree(x, z, 7 + r() * 8);
+  }
+  for (let i = 0; i < 120; i++) { const x = (r() < 0.5 ? -1 : 1) * (12 + r() * 80), z = -150 - r() * 100; if (Math.abs(x) < 48 && z > -225) continue; World.tree(x, z, 7 + r() * 8); }
+  // ground scatter: bushes
+  for (let i = 0; i < 80; i++) { const x = (r() < 0.5 ? -1 : 1) * (5 + r() * 50), z = 30 - r() * 145; if (z < M1.bridgeZ0 + 2) continue; W.deco(x - 0.6, 0, z - 0.6, x + 0.6, 0.7 + r() * 0.5, z + 0.6, TILE.leaves, { col: [0.6, 0.7, 0.55] }); }
+  // invisible edges of the playable area
+  W.wall(-60, 0, -125, -59, 20, 40); W.wall(59, 0, -125, 60, 20, 40); W.wall(-60, 0, 30, 60, 20, 31);
+}
+
+// the tank that ends the defence: big, slow, can't be killed by rifles
+class Tank {
+  constructor(x, z) { this.p = [x, 0, z]; this.yaw = 0; this.turret = 0; this.fireT = 4; this.goalZ = -114; this.active = true; this.recoil = 0; }
+  update(dt) {
+    if (!this.active) return;
+    if (this.p[2] < this.goalZ) { this.p[2] += dt * 3.2; Audio.noise(0.05, 120, 1, 0.08, 'lowpass', this.p); }
+    const pl = World.player; if (!pl) return;
+    const want = Math.atan2(-(pl.pos[0] - this.p[0]), -(pl.pos[2] - this.p[2]));
+    this.turret += angDiff(this.turret, want) * clamp(dt * 0.8, 0, 1); this.recoil *= 1 - dt * 4;
+    this.fireT -= dt;
+    if (this.fireT <= 0 && this.p[2] > -150) {
+      this.fireT = rand(4, 5.5); this.recoil = 1; const d = dirOf(this.turret, 0);
+      const muzzle = [this.p[0] + d[0] * 5, 2.4, this.p[2] + d[2] * 5];
+      Audio.shot('tank', muzzle); World.addLight(muzzle, [3, 2, 1], 20, 0.15); World.smoke(muzzle, 5, 1.5, 2);
+      const tgt = [pl.pos[0] + rand(-6, 6), 0.2, pl.pos[2] + rand(-6, 6)];
+      if (dist2(tgt[0], tgt[2], pl.pos[0], pl.pos[2]) < 3.5) { tgt[0] += 4; }
+      setTimeout(() => { if (World.dyn.includes(this)) World.explode(tgt, 7, 70, null, 1.3); }, 350);
+    }
+  }
+  hit(o, d, maxT) { const t = World.rayBox(o, d, [this.p[0] - 1.8, 0, this.p[2] - 3.5], [this.p[0] + 1.8, 2.8, this.p[2] + 3.5], maxT); if (t < 0) return false; World.spark([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t], 6, [1, 0.9, 0.6], 4, 0.05, 0.2); Audio.tone(1800, 0.03, 0.06, 'square', 0, this.p); return true; }
+  draw() {
+    const b = M4.chain(M4.T(this.p[0], this.p[1], this.p[2]), M4.RY(this.yaw));
+    const P = (x, y, z, sx, sy, sz, tile, m = b, col = [0.9, 0.9, 0.95]) => GL.box(M4.chain(m, M4.T(x, y, z), M4.S(sx, sy, sz)), tile, col, [Math.max(1, sx / 2), Math.max(1, sz / 2)]);
+    P(0, 0.9, 0, 3.4, 1.0, 7, TILE.greycamo); P(0, 0.45, 0, 3.7, 0.9, 6.6, TILE.tyre, b, [1, 1, 1]); P(0, 1.45, -3.2, 3.2, 0.3, 0.8, TILE.greycamo);
+    const t = M4.chain(b, M4.T(0, 1.75, 0.4), M4.RY(this.turret - this.yaw));
+    P(0, 0.35, 0, 2.4, 0.7, 3, TILE.greycamo, t); P(0, 0.4, -1.5 - 2.2 + this.recoil * 0.4, 0.22, 0.22, 4.4, TILE.metal, t);
+    P(0.6, 0.85, 0.4, 0.6, 0.3, 0.6, TILE.metal, t); P(-0.9, 0.5, 1.2, 0.12, 0.12, 0.12, TILE.glow, t, [1, 0.2, 0.1]);
+    // headlights
+    GL.box(M4.chain(b, M4.T(-1.2, 1.0, -3.52), M4.S(0.3, 0.2, 0.05)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1);
+    GL.box(M4.chain(b, M4.T(1.2, 1.0, -3.52), M4.S(0.3, 0.2, 0.05)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1);
+  }
+}
+
+Levels.m1 = {
+  name: 'Mission 1 — Border Watch', ambience: 'night',
+  env: () => ({ sun: [0.3, -0.7, 0.6], sunCol: [0.36, 0.42, 0.6], amb: [0.44, 0.46, 0.58], fog: [0.09, 0.1, 0.15], fogD: 0.024, sky: [0.08, 0.09, 0.14], lights: [] }),
+  build() { buildM1(); },
+  spawn(cp) { return [[1, 0, -2, 0], [0, 0, -58, PI * 0.8], [0, 0, -94, 0], [0, 0, -95, PI]][cp] || [1, 0, -2, 0]; },
+  loadout(pl) { const w = Save.data.progress.loadout || 'beryl'; if (w !== 'beryl') pl.setLoadout(w); pl.grenades = 3; },
+  onKill(a, head) {
+    const pl = World.player; if (pl.headshots >= 5) Game.trophy('headhunter');
+    // grenade multi-kill
+    const now = World.time; this.nadeKills = (this.nadeKills || []).filter(t => now - t < 0.2);
+    if (!head && World.lastBoom != null && now - World.lastBoom < 0.2) { this.nadeKills.push(now); if (this.nadeKills.length >= 3) Game.trophy('nade'); }
+  },
+  update(dt) { },
+  async script(cp, g) {
+    const pl = World.player, L = this;
+    const ally = (name, x, z, look) => { const s = new Soldier({ team: 'ally', x, z, look, name, invuln: true, acc: 1 }); World.actors.push(s); return s; };
+    const marek = ally('Marek', 3, 0, LOOKS.marek()), kuba = ally('Kuba', -1.5, 1.2, LOOKS.kuba()), damian = ally('Damian', 1.5, 3, LOOKS.damian());
+    const squad = [marek, kuba, damian];
+    let ola = null;
+    Game.placeGold('m1', 11.6, 0.15, M1.checkpoint[2] - 3.2);
+    // ---------------- 0: the walk to the checkpoint ----------------
+    if (cp <= 0) {
+      for (const s of squad) s.follow = pl;
+      Game.walkOnly = false;
+      await Game.fade(0, 0.6);
+      await say('Marek', "Right, lads. Nice quiet night. Walk the line, check the tower, home by breakfast.", null, COL.marek);
+      Game.objective('Walk to the border checkpoint', M1.checkpoint);
+      UI.hint(Input.touch ? 'Move with the left stick. Tap RUN to sprint.' : 'WASD to move. Hold SHIFT to sprint.', 6);
+      await until(() => pl.pos[2] < -18);
+      say('Kuba', "Bet you a pack of smokes the radio's just broken.", null, COL.kuba).then(() => say('Damian', "It's not broken. I checked it. Twice.", null, COL.damian)).then(() => say('Marek', 'Check it a third time.', null, COL.marek));
+      await until(() => pl.pos[2] < -34);
+      UI.hint(Input.touch ? 'DUCK to crouch. Crouching makes you harder to hit.' : 'C to crouch. Crouching makes you harder to hit.', 5);
+      await until(() => near(M1.checkpoint, 10));
+      Game.marker = null;
+      await say('Marek', 'Where is everyone?', null, COL.marek);
+      await say('Kuba', "Barrier's up. Lights on. Coffee's still warm.", null, COL.kuba);
+      Game.addInteract({ pos: [5.85, 0.95, M1.checkpoint[2] - 1.9], r: 2.2, wide: true, label: 'Read the logbook', use: async it => { it.enabled = false; await say('Logbook', '22:40 — lights on the German side. Lots of them. Calling it in. No answer.', 4, '#e8e2cc'); } });
+      await say('Damian', "Radio's dead. Not broken. Jammed. Someone is jamming us.", null, COL.damian);
+      await say('Marek', "Was. Get up that tower. Wiśniewska's up there. Tell me what she sees.", null, COL.marek);
+      Game.checkpoint(1);
+    }
+    // ---------------- 1: the watchtower ----------------
+    if (cp <= 1) {
+      if (cp === 1) { marek.pos = [-5, 0, -60]; kuba.pos = [3, 0, -57]; damian.pos = [6, 0, -62]; await Game.fade(0, 1); }
+      for (const s of squad) { s.follow = null; }
+      marek.goal = [-6, 0, -62]; kuba.goal = [4, 0, -63]; damian.goal = [7, 0, -64.5];
+      ola = new Soldier({ team: 'ally', x: M1.tower[0] - 1.5, y: 6, z: M1.tower[2] - 1.8, look: LOOKS.ola(), name: 'Ola', invuln: true, acc: 2.2, hold: true, crouch: true });
+      World.actors.push(ola);
+      Game.objective('Climb the watchtower', [M1.tower[0] + 1.1, 6, M1.tower[2] + 1]);
+      await until(() => pl.pos[1] > 5.5 && near(M1.tower, 4));
+      await say('Ola', 'Sergeant. Over there, the bridge. Take a look.', null, COL.ola);
+      const bino = [M1.tower[0], 7.2, M1.tower[2] - 2.4];
+      Game.objective('Use the binoculars', bino);
+      let used = false;
+      const it = Game.addInteract({ pos: bino, r: 2.2, wide: true, label: 'Use the binoculars', use: () => { used = true; it.enabled = false; } });
+      await until(() => used);
+      Game.marker = null; Game.cutscene = true; pl.locked = true;
+      // headlights moving on the German side
+      const convoy = { lights: [], t: 0, update(dt) { this.t += dt; }, draw() { for (let i = 0; i < 14; i++) { const x = -40 + i * 6 + Math.sin(this.t * 0.2 + i) * 2, z = -175 - (i % 4) * 9 + ((this.t * 2 + i * 7) % 20); GL.box(M4.chain(M4.T(x - 0.6, 1, z), M4.S(0.5, 0.35, 0.1)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1); GL.box(M4.chain(M4.T(x + 0.6, 1, z), M4.S(0.5, 0.35, 0.1)), TILE.glow, [1, 0.95, 0.8], [1, 1], 1); } } };
+      World.dyn.push(convoy);
+      for (let i = 0; i < 6; i++) World.addLight([-20 + i * 8, 2, -170], [0.8, 0.75, 0.6], 18);
+      const fogWas = World.env.fogD; World.env.fogD = 0.006;
+      Game.cam = { p: [bino[0], bino[1] + 0.2, bino[2] - 0.3], yaw: -0.17, pitch: -0.03, fov: 16 };
+      World.flash = [0, 0, 0, 0.6];
+      await say('Ola', "That's not a patrol.", 2.4, COL.ola);
+      await say('Tony', "That's an army.", 2.4, COL.tony);
+      // a flare goes up
+      const flare = { p: [6, 4, -160], v: 26, light: World.addLight([6, 4, -160], [2.2, 1.1, 0.9], 70), update(dt) { this.v = Math.max(-1.5, this.v - 14 * dt); this.p[1] = Math.max(2, this.p[1] + this.v * dt); this.p[0] += dt * 0.5; this.light.p = this.p.slice(); }, draw() { GL.billboard(this.p, 1.2, TILE.glow, [1, 0.45, 0.35], 1); } };
+      World.dyn.push(flare); Audio.tone(1200, 1.2, 0.1, 'sine', -600);
+      for (let i = 0; i < 40; i++) { Game.cam.pitch = lerp(Game.cam.pitch, 0.18, 0.05); await wait(1 / 40); }
+      await wait(0.6);
+      // incoming!
+      Audio.tone(900, 1.1, 0.25, 'sine', -700); await wait(1.0);
+      World.explode([-12, 0, -72], 5, 0, null, 1.4); World.shake = 1.3;
+      Game.cam = null; Game.cutscene = false; pl.locked = false; World.env.fogD = fogWas;
+      await wait(0.3);
+      say('Marek', "WAS! GET DOWN HERE! WE'RE UNDER FIRE!", 3, COL.marek);
+      Game.objective('Get to the sandbag line', M1.line);
+      // shells falling while Tony runs
+      let shelling = true;
+      (async () => { while (shelling && g === Game.gen) { await wait(rand(1.2, 2.2)); const p = pl.pos; const a = rand(0, TAU), d = rand(9, 22); Audio.tone(1000, 0.7, 0.15, 'sine', -700); await wait(0.7); if (!shelling) break; World.explode([p[0] + Math.cos(a) * d, 0, p[2] + Math.sin(a) * d], 6, 60, null, 1.1); } })();
+      marek.goal = [-7, 0, -98.6]; kuba.goal = [6.5, 0, -98.6]; damian.goal = [-2.6, 0, -98.2];
+      for (const s of squad) s.run = true;
+      await until(() => pl.pos[2] < -94);
+      shelling = false;
+      Game.checkpoint(2);
+    }
+    // ---------------- 2: hold the checkpoint ----------------
+    if (cp <= 2) {
+      if (cp === 2) {
+        marek.pos = [-7, 0, -98.6]; kuba.pos = [6.5, 0, -98.6]; damian.pos = [-2.6, 0, -98.2];
+        ola = new Soldier({ team: 'ally', x: M1.tower[0] - 1.5, y: 6, z: M1.tower[2] - 1.8, look: LOOKS.ola(), name: 'Ola', invuln: true, acc: 2.2, hold: true, crouch: true }); World.actors.push(ola);
+        await Game.fade(0, 1);
+      }
+      for (const s of squad) { s.follow = null; s.holdPos = true; s.goal = null; s.crouch = true; s.state = 'combat'; }
+      await say('Marek', 'Contact, across the bridge! Hold this line!', 2.5, COL.marek);
+      UI.hint(Input.touch ? 'Tap AIM to aim down the sights. Hold FIRE to shoot (drag it to aim while firing).' : 'RIGHT MOUSE to aim down the sights. LEFT MOUSE to shoot. R to reload.', 7);
+      const enemies = [];
+      const spawnWave = (list) => {
+        for (const [sx, sz, gx, gz, delay] of list) setTimeout(() => {
+          if (g !== Game.gen) return;
+          const e = new Soldier({ team: 'enemy', x: sx, z: sz, yaw: PI, goal: [gx, 0, gz], alert: true, acc: 0.9, hp: 100 });
+          e.onArrive = s => { s.holdPos = Math.random() < 0.6; s.crouch = Math.random() < 0.5; };
+          World.actors.push(e); enemies.push(e);
+        }, (delay || 0) * 1000);
+      };
+      const alive = () => enemies.filter(e => !e.dead).length;
+      const updateCount = () => { Game.objExtra = `Enemies: ${alive()}`; };
+      Game.objective('Hold the checkpoint');
+      spawnWave([[-2, -150, -1.5, -112, 0], [2, -152, 1, -106.5, 0.3], [-1, -156, -8, -115.5, 0.8], [1.5, -158, 6, -115.5, 1.2], [0, -162, -4.5, -112, 1.8], [-2.5, -165, 9.5, -115.5, 2.6]]);
+      await wait(4);
+      await until(() => { updateCount(); return alive() === 0; });
+      say('Kuba', 'Is that it? Is that all of them?', null, COL.kuba);
+      await wait(2.5);
+      await say('Ola', 'No. More coming. Trucks on the bridge.', null, COL.ola);
+      UI.hint(Input.touch ? 'Tap GREN to throw a grenade.' : 'Press G to throw a grenade. Q swaps to your pistol.', 6);
+      spawnWave([[-3, -150, -2, -112.5, 0], [3, -151, 1.5, -107, 0.2], [0, -154, -9, -115.5, 0.5], [-2, -156, 9, -115.5, 0.8], [2, -158, 5.5, -115.5, 1.2], [-1, -160, -5.5, -115.5, 1.6], [1, -163, 0, -112, 2.2],
+        [-25, -116, -16, -104, 4], [25, -116, 16, -104, 4.5]]);
+      await wait(5);
+      await until(() => { updateCount(); return alive() <= 1; });
+      Game.objExtra = '';
+      // the tank
+      const tank = new Tank(0, -175); World.dyn.push(tank); Game.targets.push(tank);
+      await wait(1.5);
+      Audio.noise(3, 90, 1, 0.5, 'lowpass');
+      await say('Damian', 'What is that noise?', 2, COL.damian);
+      await until(() => tank.p[2] > -150);
+      await say('Marek', "TANK! We've got nothing that can stop that!", 2.6, COL.marek);
+      await say('Marek', 'Fall back to the truck! MOVE! MOVE!', 2.2, COL.marek);
+      L.tank = tank;
+      Game.checkpoint(3);
+    }
+    // ---------------- 3: retreat to the truck ----------------
+    if (cp <= 3) {
+      if (cp === 3) { const tank = new Tank(0, -140); World.dyn.push(tank); Game.targets.push(tank); L.tank = tank; await Game.fade(0, 1); }
+      for (const a of World.actors) if (a.team === 'enemy' && !a.dead && a.pos[2] > -104) a.dead = true;
+      Game.objective('Fall back to the truck', M1.truck);
+      for (const s of squad) { s.holdPos = false; s.crouch = false; s.follow = pl; s.run = true; }
+      if (ola) { ola.dead = true; ola.pos = [0, -50, 0]; }
+      // artillery along the road
+      let shelling = true;
+      (async () => { while (shelling && g === Game.gen) { await wait(rand(0.9, 1.8)); const p = pl.pos; const z = p[2] + rand(-25, 8), x = (Math.random() < 0.5 ? -1 : 1) * rand(5, 18); Audio.tone(1000, 0.6, 0.14, 'sine', -700); await wait(0.6); if (!shelling) break; World.explode([p[0] + x, 0, z], 6, 55, null, 1.1); if (Math.random() < 0.4) World.smoke([p[0] + x, 0, z], 4, 2, 6); } })();
+      // flankers in the forest
+      World.trigger(-60, -64, 60, -50, () => {
+        say('Kuba', 'In the trees! Left side!', 2, COL.kuba);
+        for (const [x, z, gx, gz] of [[-28, -44, -10, -48], [-30, -50, -12, -54], [-26, -38, -8, -40], [28, -30, 10, -34], [30, -26, 12, -24]]) {
+          const e = new Soldier({ team: 'enemy', x, z, goal: [gx, 0, gz], alert: true, acc: 0.8 }); e.onArrive = s => { s.holdPos = true; }; World.actors.push(e);
+        }
+      });
+      World.trigger(-60, -30, 60, -20, () => say('Marek', 'Keep going! The truck! Get to the truck!', 2.2, COL.marek));
+      await until(() => near(M1.truck, 5));
+      shelling = false;
+      // escape cutscene in the back of the truck
+      Game.cutscene = true; pl.locked = true; Game.marker = null; UI.setObjective('');
+      await Game.fade(1, 2.5);
+      for (const a of World.actors) if (a.team === 'enemy') a.dead = true;
+      for (const s of squad) { s.follow = null; s.goal = null; }
+      marek.pos = [M1.truck[0] - 0.8, 1.3, 4.6]; marek.yaw = -PI / 2; kuba.pos = [M1.truck[0] + 0.8, 1.3, 3.4]; kuba.yaw = PI / 2; damian.pos = [M1.truck[0] + 0.8, 1.3, 5.2]; damian.yaw = PI / 2;
+      for (const s of squad) { s.crouch = true; s.aimPose = 0.2; s.muzzle = 0; s.moving = false; s.update = function (dt) { this.vel = [0, 0, 0]; this.muzzle = 0; }; }
+      const cam = { p: [M1.truck[0] - 0.5, 2.4, 6.9], yaw: 0, pitch: -0.08, fov: 70 }; Game.cam = cam;
+      await Game.fade(0, 1.5);
+      const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.3 + Math.sin(this.t * 11) * 0.02; } };
+      World.dyn.push(ride);
+      (async () => { for (let i = 0; i < 8 && g === Game.gen; i++) { await wait(rand(0.8, 1.6)); World.explode([rand(-25, 25), 0, cam.p[2] - rand(30, 70)], 6, 0, null, 1.2); } })();
+      await say('Kuba', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);
+      await wait(1);
+      await say('Ola', "I'm out. I'm out. I'm in the trees behind you. Go. GO.", 3, COL.ola);
+      await say('Marek', 'Szczecin. Everyone back to Szczecin.', 2.6, COL.marek);
+      await say('Tony', '(It was the last quiet night Poland had.)', 3.5, COL.tony);
+      await Game.fade(1, 0.8);
+      Game.trophy('border');
+      if (pl.headshots >= 5) Game.trophy('headhunter');
+      Save.data.progress.mission = Math.max(Save.data.progress.mission, 1); Save.data.progress.cp = null; Save.write();
+      Game.cutscene = false; Game.cam = null;
+      await Game.missionComplete('Border Watch • Kołbaskowo border crossing');
+      Game.load('camp1', 1);
+    }
+  }
+};
+
+// ================= MAIN LOOP =================
+(function main() {
+  GL.init(); UI.init(); Input.init(document.getElementById('h'));
+  addEventListener('resize', () => { GL.resize(); UI.resize(); });
+  window.__game = { Game, World, Save, Levels, UI, Input };
+  if (!GL.ok) { Game.state = 'title'; }
+  else { Levels.camp1Backdrop(); Game.state = 'title'; Game.black = 1; Game.blackTarget = 0; UI.openMenu(Menus.title()); }
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)) * (Game.timeScale || 1); last = now;
+    try { Game.update(dt); Game.render(dt); } catch (e) { console.error(e); }
+    Input.endFrame();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

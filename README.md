@@ -1,0 +1,44 @@
+# Call of Tony: WW3
+
+A gritty PS2-style first-person shooter for PC, Android and iPhone. You play Sergeant Anthony "Tony" Was of the Polish Army, in the days when Franz Müller's German People's Front invades Poland.
+
+## What's in it (v0.1)
+
+- **Start menu** with Continue, New Game (Recruit / Regular / Hardened / Veteran), Mission Select, Trophies and Settings.
+- **Intro:** the interrogation, then the Act I title card.
+- **Act I camp: Szczecin Army Base.** Walk around, talk to the squad, and go to the marked spot to start the next mission.
+  - Barracks with Tony's room, a storeroom and a common room
+  - Mess hall: Marek's bigos, Damian with his radio, and the TV news
+  - Shooting range challenge (10 targets, 20 seconds)
+  - Armoury cage to swap your rifle (Beryl, Glauberyt SMG, Mossberg shotgun)
+  - Command tent: Kapitan Zieliński starts the mission
+  - Hidden secrets 👀
+- **Mission 1: Border Watch.** A night patrol to the Kołbaskowo checkpoint, the watchtower and binoculars, the invasion, holding the sandbag line against two waves, the tank, the retreat under artillery, and the escape in the truck. It has checkpoints, and a stats screen at the end.
+- **Trophies**, including hidden ones, and **gold controllers** (2 of 10 in this version).
+
+Coming next: Mission 2 (Harbour of Fire) and Mission 3 (The City Falls).
+
+## Downloads
+
+Every push to `main` builds everything with GitHub Actions (about 10 minutes):
+
+1. Open **Releases** (or **Actions** → latest run → Artifacts).
+2. **PC:** download `Call-of-Tony-WW3-PC.zip`, unzip it and run `CallOfTony.exe`. If Windows warns about an unknown app, choose More info → Run anyway.
+3. **Android:** download `Call-of-Tony-WW3.apk` on your phone and install it.
+4. **iPhone:** open `Call-of-Tony-WW3.ipa` in Feather, sign it, then install.
+5. **Browser:** `index.html` also runs in Chrome or Edge.
+
+## Controls
+
+**PC:** WASD to move, mouse to look, left click to fire, right click to aim, Shift to sprint, C to crouch, Space to jump, R to reload, Q or 1/2 to swap weapons, G for a grenade, V for the knife, E to use or talk, Esc to pause. F11 toggles full screen.
+
+**Controller:** left stick to move, right stick to look, RT to fire, LT to aim, A to jump, B to crouch, X to reload or use, Y to swap, RB for a grenade, L3 to sprint, Start to pause.
+
+**Phone:** left side to move, drag the right side to look. You can hold FIRE and drag it to aim at the same time. AIM, RUN and DUCK are toggles.
+
+## Project layout
+
+- `game-src/src/*.js`: the game (a WebGL engine written from scratch, with no external libraries)
+- `game-src/build.py`: bundles everything into `www/index.html`
+- `android/`, `ios/`, `pc/`: the app wrappers
+- `test/run.py`: the headless browser test harness

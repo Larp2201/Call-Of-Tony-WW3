@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.tony.callofty'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.tony.callofty.ww3'
+        minSdk 24
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '0.1'
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('saturn.keystore')
+            storePassword 'saturn2017'
+            keyAlias 'saturn'
+            keyPassword 'saturn2017'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

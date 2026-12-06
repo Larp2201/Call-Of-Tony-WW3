@@ -1,0 +1,44 @@
+name: CallOfTony
+options:
+  bundleIdPrefix: com.tony
+  deploymentTarget:
+    iOS: "14.0"
+targets:
+  CallOfTony:
+    type: application
+    platform: iOS
+    sources:
+      - path: CallOfTony
+      - path: www
+        type: folder
+        buildPhase: resources
+    info:
+      path: CallOfTony/Info.plist
+      properties:
+        CFBundleDisplayName: Call of Tony
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tony.callofty.ww3
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+schemes:
+  CallOfTony:
+    build:
+      targets:
+        CallOfTony: all

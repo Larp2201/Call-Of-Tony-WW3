@@ -1,0 +1,11 @@
+node_modules/
+pc/www/
+pc/dist/
+android/.gradle/
+android/app/build/
+android/app/src/main/assets/
+ios/www/
+ios/build/
+ios/*.xcodeproj/
+*.zip
+test/shots/

@@ -1,0 +1,263 @@
+// ================= WORLD: level geometry, collision, rays, effects =================
+const World = {
+  mb: null, mesh: null, solids: [], props: [], actors: [], fx: [], lights: [], interact: [], triggers: [],
+  env: null, player: null, time: 0, decals: [], grenades: [], tracers: [], shake: 0, flash: [1, 1, 1, 0], dyn: [],
+  reset(env) {
+    this.mb = new MeshBuilder(); this.mesh = null; this.solids = []; this.props = []; this.actors = []; this.fx = [];
+    this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = [];
+    this.env = Object.assign({ sun: [0.4, -0.8, 0.3], sunCol: [0.5, 0.5, 0.45], amb: [0.35, 0.35, 0.35], fog: [0.2, 0.22, 0.25], fogD: 0.02, sky: [0.2, 0.22, 0.25] }, env);
+    const s = this.env.sun, l = Math.hypot(...s); this.env.sun = s.map(v => v / l);
+    this.time = 0; this.shake = 0; this.flash = [1, 1, 1, 0];
+  },
+  // a solid textured box (collides, blocks bullets)
+  box(x0, y0, z0, x1, y1, z1, tile, opt = {}) {
+    if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0]; if (z0 > z1) [z0, z1] = [z1, z0];
+    this.mb.box(x0, y0, z0, x1, y1, z1, tile, opt.col || [1, 1, 1], opt.scale || 2, !!opt.unit, opt.faces || null, opt.top == null ? null : opt.top);
+    if (opt.solid !== false) this.solids.push({ min: [x0, y0, z0], max: [x1, y1, z1], see: !!opt.see, tag: opt.tag || null });
+  },
+  // decoration only (no collision)
+  deco(x0, y0, z0, x1, y1, z1, tile, opt = {}) { this.box(x0, y0, z0, x1, y1, z1, tile, Object.assign({}, opt, { solid: false })); },
+  // invisible blocker
+  wall(x0, y0, z0, x1, y1, z1, see = true) { this.solids.push({ min: [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], max: [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], see }); },
+  ground(x0, z0, x1, z1, tile, y = 0, scale = 4, col) {
+    // one collision box, but the visible surface is split into chunks (big triangles flicker)
+    this.solids.push({ min: [x0, y - 1, z0], max: [x1, y, z1] });
+    const C = 20;
+    for (let x = x0; x < x1; x += C) for (let z = z0; z < z1; z += C) this.mb.box(x, y - 1, z, Math.min(x1, x + C), y, Math.min(z1, z + C), tile, col || [1, 1, 1], scale, false, { py: 1 });
+  },
+  // room shell with walls (doors as gaps list of {side,from,to,h})
+  tree(x, z, h = rand(7, 11), opt = {}) {
+    const r = 0.18 + h * 0.015;
+    this.box(x - r, 0, z - r, x + r, h, z + r, TILE.bark, { scale: 1.5 });
+    const layers = 3, base = h * 0.35;
+    for (let i = 0; i < layers; i++) {
+      const y = base + i * (h - base) / layers, w = (2.4 - i * 0.6) * (opt.w || 1), hh = (h - base) / layers + 0.6;
+      const tint = [0.8 + Math.random() * 0.2, 0.85 + Math.random() * 0.15, 0.8];
+      this.deco(x - w, y, z - w, x + w, y + hh, z + w, TILE.leaves, { scale: 2, col: tint });
+      if (i === 0) this.deco(x - w * 0.7, y - 0.4, z - w * 1.1, x + w * 0.7, y + hh - 0.2, z + w * 1.1, TILE.leaves, { scale: 2, col: tint });
+    }
+  },
+  build() { this.mesh = this.mb.upload(); },
+  // ---------- collision ----------
+  // collide a vertical capsule-ish box (radius r, from feet y to y+h) and push out on X/Z, then Y
+  moveBody(pos, vel, r, h, dt, stepH = 0.45) {
+    const res = { ground: false, hitWall: false };
+    // horizontal
+    for (const axis of [0, 2]) {
+      pos[axis] += vel[axis] * dt;
+      for (const s of this.solids) {
+        if (pos[1] + h <= s.min[1] || pos[1] >= s.max[1]) continue;
+        if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+        // can we step up?
+        if (s.max[1] - pos[1] <= stepH && s.max[1] - pos[1] > 0) { const old = pos[1]; pos[1] = s.max[1]; if (this.blocked(pos, r, h)) pos[1] = old; else { res.ground = true; continue; } }
+        if (vel[axis] > 0) pos[axis] = s.min[axis] - r - 0.001; else if (vel[axis] < 0) pos[axis] = s.max[axis] + r + 0.001;
+        else { // pushed in by something else: shove out along smallest overlap
+          const o1 = s.max[axis] - (pos[axis] - r), o2 = (pos[axis] + r) - s.min[axis]; pos[axis] += o1 < o2 ? o1 : -o2;
+        }
+        res.hitWall = true;
+      }
+    }
+    // vertical
+    pos[1] += vel[1] * dt;
+    for (const s of this.solids) {
+      if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+      if (pos[1] + h <= s.min[1] || pos[1] >= s.max[1]) continue;
+      if (vel[1] <= 0 && pos[1] - vel[1] * dt >= s.max[1] - 0.6) { pos[1] = s.max[1]; vel[1] = 0; res.ground = true; }
+      else if (vel[1] > 0) { pos[1] = s.min[1] - h - 0.001; vel[1] = 0; }
+    }
+    // standing check (small probe below)
+    if (!res.ground) for (const s of this.solids) {
+      if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+      if (Math.abs(pos[1] - s.max[1]) < 0.05) { res.ground = true; break; }
+    }
+    if (pos[1] < -30) { pos[1] = 2; res.ground = true; }
+    return res;
+  },
+  blocked(pos, r, h) {
+    for (const s of this.solids) {
+      if (pos[1] + h <= s.min[1] + 0.001 || pos[1] >= s.max[1] - 0.001) continue;
+      if (pos[0] + r <= s.min[0] || pos[0] - r >= s.max[0] || pos[2] + r <= s.min[2] || pos[2] - r >= s.max[2]) continue;
+      return true;
+    }
+    return false;
+  },
+  // ray vs AABB (slab). returns t or -1
+  rayBox(o, d, mn, mx, maxT) {
+    let t0 = 0, t1 = maxT;
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(d[i]) < 1e-8) { if (o[i] < mn[i] || o[i] > mx[i]) return -1; continue; }
+      let a = (mn[i] - o[i]) / d[i], b = (mx[i] - o[i]) / d[i]; if (a > b) [a, b] = [b, a];
+      if (a > t0) t0 = a; if (b < t1) t1 = b; if (t0 > t1) return -1;
+    }
+    return t0;
+  },
+  // first static hit along a ray
+  rayStatic(o, d, maxT, forSight = false) {
+    let best = maxT, hit = null;
+    for (const s of this.solids) { if (forSight && s.see) continue; const t = this.rayBox(o, d, s.min, s.max, best); if (t >= 0 && t < best) { best = t; hit = s; } }
+    return { t: best, s: hit };
+  },
+  canSee(a, b) { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d); if (L < 0.01) return true; const n = d.map(v => v / L); return this.rayStatic(a, n, L, true).t >= L - 0.05; },
+  // ---------- effects ----------
+  addLight(p, c, r, life = 0) { const l = { p: p.slice(), c, r, life, max: life }; this.lights.push(l); return l; },
+  spark(p, n = 6, col = [1, 0.8, 0.4], spd = 4, size = 0.06, life = 0.35, tile = TILE.glow, grav = -9) {
+    for (let i = 0; i < n; i++) this.fx.push({ p: p.slice(), v: [rand(-1, 1) * spd, rand(0, 1.2) * spd, rand(-1, 1) * spd], life: life * rand(0.6, 1.2), max: life, size, col, tile, grav, emit: 1 });
+  },
+  dust(p, n = 6, col = [0.5, 0.45, 0.38], spd = 1.2, size = 0.25, life = 0.8) {
+    for (let i = 0; i < n; i++) this.fx.push({ p: p.slice(), v: [rand(-1, 1) * spd, rand(0.2, 1) * spd, rand(-1, 1) * spd], life: life * rand(0.6, 1.3), max: life, size: size * rand(0.7, 1.4), col, tile: TILE.plain, grav: 0.4, emit: 0.2, grow: 1.5 });
+  },
+  smoke(p, n = 6, size = 1.2, life = 3) {
+    for (let i = 0; i < n; i++) this.fx.push({ p: [p[0] + rand(-1, 1), p[1] + rand(0, 1), p[2] + rand(-1, 1)], v: [rand(-0.5, 0.5), rand(0.6, 1.6), rand(-0.5, 0.5)], life: life * rand(0.7, 1.3), max: life, size: size * rand(0.7, 1.3), col: [0.18, 0.17, 0.16], tile: TILE.plain, grav: 0.1, emit: 0, grow: 1.8, alpha: 0.85 });
+  },
+  explode(p, radius = 6, dmg = 120, src = null, big = 1) {
+    this.lastBoom = this.time;
+    Audio.boom(p, big);
+    this.addLight([p[0], p[1] + 1, p[2]], [3, 1.8, 0.8], 14 * big, 0.5);
+    this.spark(p, 26, [1, 0.6, 0.2], 9 * big, 0.14, 0.6);
+    for (let i = 0; i < 14; i++) this.fx.push({ p: [p[0], p[1] + 0.5, p[2]], v: [rand(-1, 1) * 5, rand(1, 3) * 3, rand(-1, 1) * 5], life: rand(0.25, 0.5), max: 0.5, size: rand(0.8, 1.8) * big, col: [1, 0.55, 0.15], tile: TILE.glow, grav: 0, emit: 1, grow: 2.2 });
+    this.dust(p, 16, [0.35, 0.3, 0.24], 6 * big, 0.35, 1.6);
+    this.smoke(p, 8, 2 * big, 4);
+    for (let i = 0; i < 10; i++) this.fx.push({ p: [p[0], p[1] + 0.3, p[2]], v: [rand(-1, 1) * 7, rand(3, 9), rand(-1, 1) * 7], life: 1.6, max: 1.6, size: 0.12, col: [0.25, 0.2, 0.15], tile: TILE.dirt, grav: -14, emit: 0, solid: true });
+    this.decals.push({ p: [p[0], 0.02, p[2]], s: radius * 0.45, life: 60 });
+    const pl = this.player;
+    if (pl) {
+      const d = dist3(p, pl.center());
+      this.shake = Math.max(this.shake, clamp(1.6 - d / (radius * 4), 0, 1.2) * big);
+      if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], pl.eye())) pl.damage(dmg * (1 - d / radius) ** 1.3, p);
+      if (d < radius * 2.5) pl.deafen = Math.max(pl.deafen, 1 - d / (radius * 2.5));
+    }
+    for (const a of this.actors) {
+      if (a.dead) continue; const d = dist3(p, a.center());
+      if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], a.center())) a.damage(dmg * (1 - d / radius) ** 1.2 * (a.team === 'ally' ? 0.25 : 1), src, false, p);
+    }
+  },
+  tracer(a, b, col = [1, 0.85, 0.5]) { this.tracers.push({ a: a.slice(), b: b.slice(), life: 0.06, col }); },
+  impact(p, n) {
+    this.spark(p, 4, [1, 0.85, 0.5], 3, 0.04, 0.2);
+    this.dust(p, 3, [0.45, 0.42, 0.36], 1, 0.12, 0.5);
+    this.decals.push({ p: [p[0] + n[0] * 0.01, p[1] + n[1] * 0.01, p[2] + n[2] * 0.01], s: 0.07, life: 20, hole: true, n });
+  },
+  update(dt) {
+    this.time += dt;
+    for (const f of this.fx) {
+      f.life -= dt; f.v[1] += f.grav * dt; f.p[0] += f.v[0] * dt; f.p[1] += f.v[1] * dt; f.p[2] += f.v[2] * dt;
+      if (f.grow) f.size *= 1 + f.grow * dt * 0.5;
+      if (f.solid && f.p[1] < 0.05) { f.p[1] = 0.05; f.v = [0, 0, 0]; f.grav = 0; }
+    }
+    this.fx = this.fx.filter(f => f.life > 0);
+    if (this.fx.length > 900) this.fx.splice(0, this.fx.length - 900);
+    for (const l of this.lights) if (l.max) { l.life -= dt; l.r *= 1 - dt * 3; }
+    this.lights = this.lights.filter(l => !l.max || l.life > 0);
+    for (const t of this.tracers) t.life -= dt; this.tracers = this.tracers.filter(t => t.life > 0);
+    for (const d of this.decals) d.life -= dt; this.decals = this.decals.filter(d => d.life > 0);
+    if (this.decals.length > 140) this.decals.splice(0, this.decals.length - 140);
+    this.shake = Math.max(0, this.shake - dt * 1.8);
+    this.flash[3] = Math.max(0, this.flash[3] - dt * 2);
+    for (const g of this.grenades) g.update(dt);
+    this.grenades = this.grenades.filter(g => !g.done);
+    for (const a of this.actors) a.update(dt);
+    for (const d of this.dyn) if (d.update) d.update(dt);
+    for (const t of this.triggers) if (!t.done && this.player) { const p = this.player.pos; if (p[0] > t.min[0] && p[0] < t.max[0] && p[2] > t.min[2] && p[2] < t.max[2]) { t.done = !t.repeat; t.fn(); } }
+  },
+  trigger(x0, z0, x1, z1, fn, repeat = false) { const t = { min: [Math.min(x0, x1), 0, Math.min(z0, z1)], max: [Math.max(x0, x1), 0, Math.max(z0, z1)], fn, repeat, done: false }; this.triggers.push(t); return t; },
+  draw(cam) {
+    const env = this.env;
+    GL.begin(cam, env, this.lights.concat(env.lights || []));
+    if (this.mesh) GL.drawStatic(this.mesh);
+    for (const d of this.dyn) if (d.draw) d.draw();
+    for (const a of this.actors) a.draw();
+    for (const g of this.grenades) GL.box(M4.chain(M4.T(g.p[0], g.p[1], g.p[2]), M4.RX(g.spin), M4.S(0.1, 0.13, 0.1)), TILE.helmet);
+    // decals (scorch marks, bullet holes)
+    for (const d of this.decals) {
+      if (d.hole) { GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s)), TILE.black, [0.3, 0.3, 0.3]); }
+      else GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2, 0.02, d.s * 2)), TILE.black, [0.5, 0.5, 0.5], [1, 1], 0, 1);
+    }
+    // tracers as thin stretched boxes
+    for (const t of this.tracers) {
+      const dx = t.b[0] - t.a[0], dy = t.b[1] - t.a[1], dz = t.b[2] - t.a[2], L = Math.hypot(dx, dy, dz);
+      const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      GL.box(M4.chain(M4.T((t.a[0] + t.b[0]) / 2, (t.a[1] + t.b[1]) / 2, (t.a[2] + t.b[2]) / 2), M4.RY(yaw), M4.RX(pitch), M4.S(0.025, 0.025, L)), TILE.glow, t.col, [1, 1], 1);
+    }
+    // particles
+    const gl = GL.gl; gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    for (const f of this.fx) {
+      const a = clamp(f.life / f.max, 0, 1) * (f.alpha || 1);
+      GL.billboard(f.p, f.size, f.tile, f.col, f.emit, f.tile === TILE.glow ? a : a * 0.8);
+    }
+    gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+};
+
+// ================= HUMANOID MODEL (soldiers, squad, NPCs) =================
+// Blocky PS2-style figure built from boxes. look = { face, uniform, helmet, skin, extra }
+function drawHumanoid(h) {
+  const L = h.look, yaw = h.yaw, s = h.scale || 1;
+  const base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.25 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw), M4.RX(-(h.fall || 0)), M4.S(s));
+  const P = (x, y, z, sx, sy, sz, tile, col, rx = 0, rz = 0, pivotY = 0) => {
+    GL.box(M4.chain(base, M4.T(x, y + pivotY, z), M4.RX(rx), M4.RZ(rz), M4.T(0, -pivotY, 0), M4.S(sx, sy, sz)), tile, col || [1, 1, 1]);
+  };
+  const crouch = h.crouch ? 0.35 : 0;
+  const walk = h.walkPhase || 0, sw = Math.sin(walk) * (h.moving ? 0.55 : 0);
+  const uni = L.uniform == null ? TILE.camo : L.uniform, uc = L.ucol || [1, 1, 1];
+  // legs
+  const hipY = 0.92 - crouch;
+  P(-0.12, hipY - 0.44, 0, 0.17, 0.88, 0.19, uni, uc, sw, 0, 0.44);
+  P(0.12, hipY - 0.44, 0, 0.17, 0.88, 0.19, uni, uc, -sw, 0, 0.44);
+  P(-0.12, hipY - 0.86 + Math.max(0, sw) * 0.1, -0.04 + Math.sin(walk) * (h.moving ? 0.18 : 0), 0.19, 0.14, 0.28, TILE.black);
+  P(0.12, hipY - 0.86 + Math.max(0, -sw) * 0.1, -0.04 - Math.sin(walk) * (h.moving ? 0.18 : 0), 0.19, 0.14, 0.28, TILE.black);
+  // torso + vest
+  const ty = hipY + 0.32;
+  P(0, ty, 0, 0.46, 0.66, 0.26, uni, uc);
+  if (L.vest !== false) P(0, ty + 0.03, -0.02, 0.5, 0.5, 0.32, L.vestTile || TILE.helmet, L.vestCol || [0.85, 0.85, 0.8]);
+  if (L.armband) P(-0.29, ty + 0.18, 0, 0.13, 0.1, 0.2, TILE.plain, L.armband);
+  if (L.flagPatch) P(-0.3, ty + 0.2, 0, 0.12, 0.08, 0.16, TILE.flag);
+  // head
+  const hy = ty + 0.5;
+  P(0, hy, 0, 0.27, 0.3, 0.27, TILE.skin, L.skinCol || [0.95, 0.85, 0.8]);
+  P(0, hy, -0.137, 0.26, 0.29, 0.01, L.face == null ? TILE.face : L.face, [1, 1, 1]);
+  P(0, hy + 0.1, 0.02, 0.28, 0.12, 0.27, TILE.plain, L.hair || [0.25, 0.2, 0.15]);
+  if (L.helmet !== false) P(0, hy + 0.13, 0.01, 0.33, 0.15, 0.35, L.helmetTile || TILE.helmet, L.helmetCol || [1, 1, 1]);
+  if (L.cap) P(0, hy + 0.14, 0, 0.3, 0.1, 0.3, L.cap, L.capCol || [1, 1, 1]);
+  if (L.beanie) P(0, hy + 0.15, 0, 0.29, 0.12, 0.29, TILE.black, [0.6, 0.15, 0.15]);
+  if (L.mask) P(0, hy - 0.02, -0.12, 0.28, 0.22, 0.06, TILE.gasmask);
+  // arms
+  const aim = h.aimPose || 0;
+  const armRX = lerp(sw * 0.6, -1.35, aim), armRX2 = lerp(-sw * 0.6, -1.25, aim);
+  P(-0.32, ty + 0.25 - 0.3, aim * -0.05, 0.14, 0.62, 0.15, uni, uc, armRX, lerp(0, 0.25, aim), 0.3);
+  P(0.32, ty + 0.25 - 0.3, 0, 0.14, 0.62, 0.15, uni, uc, armRX2, lerp(0, -0.35, aim), 0.3);
+  // gun
+  if (h.gun !== false && L.gun !== false) {
+    const gy = ty + lerp(-0.05, 0.12, aim), gz = lerp(-0.25, -0.45, aim), gx = lerp(0.12, 0.08, aim), gp = lerp(0.9, 0, aim);
+    const gm = M4.chain(base, M4.T(gx, gy, gz), M4.RX(gp * 0.6), M4.RY(lerp(0.4, 0, aim)));
+    GL.box(M4.chain(gm, M4.S(0.07, 0.12, 0.6)), TILE.black);
+    GL.box(M4.chain(gm, M4.T(0, -0.1, -0.06), M4.S(0.05, 0.16, 0.08)), TILE.black);
+    GL.box(M4.chain(gm, M4.T(0, -0.02, 0.36), M4.S(0.06, 0.12, 0.2)), L.gunStock || TILE.black);
+    if (h.muzzle > 0) GL.box(M4.chain(gm, M4.T(0, 0.02, -0.42), M4.S(0.18 * h.muzzle * 2)), TILE.glow, [1, 0.8, 0.4], [1, 1], 1);
+  }
+  if (L.extra) L.extra(base, P);
+}
+
+// ================= GRENADE =================
+class Grenade {
+  constructor(p, v, owner, fuse = 3) { this.p = p.slice(); this.v = v.slice(); this.owner = owner; this.fuse = fuse; this.spin = 0; this.done = false; }
+  update(dt) {
+    this.fuse -= dt; this.spin += dt * 10;
+    this.v[1] -= 14 * dt;
+    const np = [this.p[0] + this.v[0] * dt, this.p[1] + this.v[1] * dt, this.p[2] + this.v[2] * dt];
+    const d = [np[0] - this.p[0], np[1] - this.p[1], np[2] - this.p[2]], L = Math.hypot(...d);
+    if (L > 1e-5) {
+      const n = d.map(x => x / L), h = World.rayStatic(this.p, n, L + 0.08);
+      if (h.s) {
+        const hp = [this.p[0] + n[0] * h.t, this.p[1] + n[1] * h.t, this.p[2] + n[2] * h.t], s = h.s;
+        // which face? smallest distance to a face
+        const ds = [Math.abs(hp[0] - s.min[0]), Math.abs(hp[0] - s.max[0]), Math.abs(hp[1] - s.min[1]), Math.abs(hp[1] - s.max[1]), Math.abs(hp[2] - s.min[2]), Math.abs(hp[2] - s.max[2])];
+        const i = ds.indexOf(Math.min(...ds)), ax = i >> 1;
+        this.v[ax] *= -0.35; this.v[(ax + 1) % 3] *= 0.6; this.v[(ax + 2) % 3] *= 0.6;
+        this.p = [hp[0] - n[0] * 0.05, hp[1] - n[1] * 0.05, hp[2] - n[2] * 0.05];
+        if (Math.abs(this.v[1]) > 1) Audio.tone(300, 0.05, 0.12, 'square', 0, this.p);
+      } else this.p = np;
+    }
+    if (this.p[1] < 0.06 && !World.solids.length) { this.p[1] = 0.06; this.v[1] *= -0.3; }
+    if (this.fuse <= 0) { this.done = true; World.explode(this.p, 7, 160, this.owner, 0.8); }
+  }
+}

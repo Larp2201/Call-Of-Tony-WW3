@@ -1,0 +1,120 @@
+name: Build PC, APK and IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  game:
+    name: Bundle the game
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 game-src/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-html
+          path: www/index.html
+
+  pc:
+    name: Windows PC
+    needs: game
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-html
+          path: pc/www
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Package for Windows
+        run: |
+          cd pc
+          npm install --no-save electron@33 @electron/packager@18
+          npx @electron/packager . CallOfTony --platform=win32 --arch=x64 --out=dist --overwrite
+          cd dist && mv CallOfTony-win32-x64 Call-of-Tony-WW3 && zip -qry ../../Call-of-Tony-WW3-PC.zip Call-of-Tony-WW3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Call-of-Tony-PC
+          path: Call-of-Tony-WW3-PC.zip
+
+  android:
+    name: Android APK
+    needs: game
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-html
+          path: android/app/src/main/assets
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build the APK
+        run: gradle -p android assembleRelease --no-daemon
+      - run: cp android/app/build/outputs/apk/release/app-release.apk Call-of-Tony-WW3.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Call-of-Tony-APK
+          path: Call-of-Tony-WW3.apk
+
+  ios:
+    name: iOS IPA (unsigned, for Feather)
+    needs: game
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-html
+          path: ios/www
+      - run: brew install xcodegen
+      - run: cd ios && xcodegen generate
+      - name: Build the app
+        run: |
+          cd ios
+          xcodebuild -project CallOfTony.xcodeproj -scheme CallOfTony -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package the IPA
+        run: |
+          mkdir -p Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/CallOfTony.app Payload/
+          zip -qry Call-of-Tony-WW3.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Call-of-Tony-IPA
+          path: Call-of-Tony-WW3.ipa
+
+  release:
+    name: Publish download links
+    needs: [game, pc, android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Call of Tony WW3 (build ${{ github.run_number }})
+          body: |
+            PC: download Call-of-Tony-WW3-PC.zip, unzip it, run CallOfTony.exe (Windows may warn about an unknown app: More info > Run anyway).
+            Android: download Call-of-Tony-WW3.apk on your phone and install it.
+            iPhone: open Call-of-Tony-WW3.ipa in Feather, sign it, then install.
+            Browser: download index.html and open it in Chrome or Edge.
+          files: |
+            out/Call-of-Tony-PC/Call-of-Tony-WW3-PC.zip
+            out/Call-of-Tony-APK/Call-of-Tony-WW3.apk
+            out/Call-of-Tony-IPA/Call-of-Tony-WW3.ipa
+            out/game-html/index.html

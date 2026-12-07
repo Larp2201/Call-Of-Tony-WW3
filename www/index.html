@@ -1107,7 +1107,7 @@ class Player {
       if (want !== this.cur) { this.cur = want; this.swapT = 0.45; this.ads = 0; Audio.reload(0); }
     }
     if (I.hit('KeyG') && this.grenades > 0 && !Game.noGrenades && !this.mounted) {
-      this.grenades--; const e = this.eye(), d = dirOf(this.yaw, this.pitch + 0.25);
+      if (!(Game.testActive && Game.test.ammo)) this.grenades--; const e = this.eye(), d = dirOf(this.yaw, this.pitch + 0.25);
       World.grenades.push(new Grenade([e[0] + d[0] * 0.5, e[1] - 0.1, e[2] + d[2] * 0.5], [d[0] * 15 + this.vel[0], d[1] * 15 + 1, d[2] * 15 + this.vel[2]], this, 2.8));
       Audio.tone(400, 0.08, 0.1, 'triangle');
     }
@@ -1131,7 +1131,7 @@ class Player {
   fire() {
     const W = this.W;
     if (W.rocket) {
-      this.A.mag--; this.fireCd = 0.6; this.kick = 1.6; this.muzzle = 1;
+      if (!(Game.testActive && Game.test.ammo)) this.A.mag--; this.fireCd = 0.6; this.kick = 1.6; this.muzzle = 1;
       const e = this.eye(), d = dirOf(this.yaw + rand(-1, 1) * lerp(W.spread, W.adsSpread, this.ads), this.pitch + rand(-1, 1) * lerp(W.spread, W.adsSpread, this.ads));
       World.rockets.push(new Rocket([e[0] + d[0] * 0.8, e[1] - 0.05, e[2] + d[2] * 0.8], d, this));
       Audio.noise(0.6, 900, 0.7, 0.7); Audio.tone(90, 0.4, 0.5, 'sawtooth', -40); World.smoke([e[0] - d[0], e[1] - 0.3, e[2] - d[2]], 4, 0.8, 1.2);
@@ -1139,7 +1139,7 @@ class Player {
       return;
     }
     if (W.mounted) { this.mounted.heat += 0.05; if (this.mounted.heat >= 1) { this.mounted.over = true; Audio.noise(0.6, 4000, 1, 0.25, 'highpass'); } }
-    if (!W.mounted) this.A.mag--; this.fireCd = 60 / W.rpm; this.shots++;
+    if (!W.mounted && !(Game.testActive && Game.test.ammo)) this.A.mag--; this.fireCd = 60 / W.rpm; this.shots++;
     this.muzzle = 1; this.kick = 1; Audio.shot(W.kind);
     const moving = Math.hypot(this.vel[0], this.vel[2]) / 4;
     const spread = lerp(W.spread, W.adsSpread, this.ads) * (1 + moving * 0.8) * lerp(1, 0.6, this.crouch);
@@ -1436,7 +1436,7 @@ const UI = {
   // ---------- messages ----------
   say(who, text, dur, col) {
     return new Promise(res => {
-      const line = { who, text, dur: dur || clamp(1.6 + text.length * 0.055, 2.2, 7), t: 0, col: col || '#f2d27a', res };
+      const line = { who, text, dur: (dur || clamp(1.6 + text.length * 0.055, 2.2, 7)) * (Game.testActive && Game.test.fastTalk ? 0.3 : 1), t: 0, col: col || '#f2d27a', res };
       this.subs.push(line); if (who && who !== '') Audio.radio();
     });
   },
@@ -1554,6 +1554,13 @@ const UI = {
       this.text(t.text, x + 62 * s, y + 22 * s, this.font(15), '#f2eedf'); if (t.sub) this.text(t.sub, x + 62 * s, y + 44 * s, this.font(13), t.col);
     }
     if (Game.state === 'play' && Input.touch && !cut) Touch.draw(g, s);
+    if (Game.testActive) {
+      const T = Game.test, tags = ['TEST MODE'];
+      if (T.god) tags.push('GOD'); if (T.ammo) tags.push('INF AMMO'); if (T.speed !== 1) tags.push(T.speed + 'x');
+      if (T.fps) tags.push(Math.round(Game.fps) + ' FPS');
+      if (pl) tags.push(`x ${pl.pos[0].toFixed(0)} z ${pl.pos[2].toFixed(0)}`);
+      this.text(tags.join('  \u2022  '), W / 2, H - 14 * s, this.font(12), '#7fe07f', 'center');
+    }
     // title card / fades handled by Game
   },
   // ---------- menus ----------
@@ -1702,7 +1709,7 @@ const Touch = {
 // ================= GAME: states, levels, scripting, trophies =================
 const Levels = {};
 const Game = {
-  state: 'title', gen: 0, level: null, levelId: null, cp: 0, cutscene: false, cam: null, marker: null, objExtra: '',
+  state: 'title', gen: 0, testActive: false, test: { god: true, ammo: false, speed: 1, fastTalk: false, fps: true, campMission: null }, fps: 60, level: null, levelId: null, cp: 0, cutscene: false, cam: null, marker: null, objExtra: '',
   black: 1, blackTarget: 0, letterbox: 0, interactables: [], waits: [], alertAll: false, god: false, walkOnly: false, noGrenades: false,
   stats: null, card: null, deathT: 0, titleT: 0, flags: {},
   get player() { return World.player; },
@@ -1764,6 +1771,7 @@ const Game = {
   },
   // ---------- trophies & collectables ----------
   trophy(id) {
+    if (this.testActive) { UI.toast('Trophy: ' + ((TROPHIES.find(t => t.id === id) || {}).name || id), 'Not saved in test mode', '#7fe07f', 2.5); return; }
     const T = TROPHIES.find(t => t.id === id); if (!T || Save.data.trophies[id]) return;
     Save.data.trophies[id] = Date.now(); Save.write(); Audio.trophy();
     UI.toast(T.name, 'Trophy unlocked • ' + T.tier.toUpperCase(), TIER_COL[T.tier], 4.5);
@@ -1771,6 +1779,7 @@ const Game = {
   },
   goldCount() { return Object.keys(Save.data.gold).length; },
   collectGold(key) {
+    if (this.testActive) { UI.toast('Gold controller', 'Not saved in test mode', '#7fe07f', 2); return; }
     if (Save.data.gold[key]) return; Save.data.gold[key] = 1; Save.write(); Audio.pickup();
     UI.toast('Gold controller found', `${this.goldCount()} / ${GOLD_TOTAL}`, '#f0c540', 3);
     if (this.goldCount() >= GOLD_TOTAL) this.trophy('gold');
@@ -1799,6 +1808,8 @@ const Game = {
     Promise.resolve().then(() => L.script(cp, g)).catch(e => console.error(e));
   },
   restartCheckpoint() { this.load(this.levelId, this.cp); },
+  testKillAll() { for (const a of World.actors) if (a.team === 'enemy' && !a.dead) a.damage(9999, World.player, false); },
+  testTeleport() { const m = this.marker && (this.marker.p || this.marker); if (!m || !World.player) return; World.player.pos = [m[0] + 1.2, Math.max(0, m[1] - 1), m[2] + 1.2]; World.player.vel = [0, 0, 0]; },
   onPlayerDeath() {
     Save.data.stats.deaths++; Save.write();
     this.deathT = 0; this.state = 'dead'; this.deathQuote = pick(DEATH_QUOTES);
@@ -1823,6 +1834,8 @@ const Game = {
   // ---------- per-frame ----------
   update(dt) {
     Input.pollGamepad(); Touch.feed();
+    if (dt > 0) this.fps = lerp(this.fps, 1 / Math.max(0.001, dt / (this.timeScale || 1)), 0.05);
+    this.god = this.testActive && this.test.god; this.timeScale = this.testActive ? this.test.speed : 1;
     // fades
     if (this.black !== this.blackTarget) { const sp = (this.fadeSpeed || 1.5) * dt; this.black += clamp(this.blackTarget - this.black, -sp, sp); }
     if (this.state === 'title') { this.titleT += dt; World.update(dt * 0.5); UI.menuInput(); }
@@ -1937,6 +1950,7 @@ const Menus = {
     items.push({ label: 'New Game', act: () => UI.openMenu(this.difficulty()) });
     items.push({ label: 'Mission Select', act: () => UI.openMenu(this.missionSelect()) });
     items.push({ label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.title()))) });
+    items.push({ label: 'Test Mode', act: () => UI.openMenu(this.testMenu()) });
     items.push({ label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.title()))) });
     return { titleBig: true, items, top: 0.24, dim: 0.35, footer: 'v0.4 • Act I in progress • PC: WASD, mouse, Shift run, C crouch, R reload, G grenade, Q swap, V knife, E use', draw: (g, s, W, H) => {
       UI.text(`Gold controllers ${Game.goldCount()} / ${GOLD_TOTAL}`, W - 30 * s, H - 34 * s, UI.font(13), '#f0c540', 'right');
@@ -1945,19 +1959,48 @@ const Menus = {
   difficulty() {
     const desc = ['Enemies barely hit you. For enjoying the story.', 'A fair fight.', 'You will die. Use cover.', 'One mistake and you’re done. Tony never dies?'];
     return { title: 'NEW GAME', sub: 'Choose a difficulty', back: () => UI.openMenu(this.title()), sel: SET().difficulty,
-      items: DIFF.map((d, i) => ({ label: d.name, act: () => { SET().difficulty = i; Save.data.progress = { act: 1, mission: 0, campDone: {}, started: true }; Save.write(); this.startCamp(true); } })),
+      items: DIFF.map((d, i) => ({ label: d.name, act: () => { Game.testActive = false; SET().difficulty = i; Save.data.progress = { act: 1, mission: 0, campDone: {}, started: true }; Save.write(); this.startCamp(true); } })),
       draw: (g, s, W, H) => { const m = UI.menu; UI.text(desc[m.sel] || '', W * 0.08, H * 0.2 + 120 * s + DIFF.length * 42 * s, UI.font(16), '#cfc8b0'); } };
   },
   missionSelect() {
     const p = Save.data.progress;
     return { title: 'MISSION SELECT', sub: 'Replay anything you have unlocked. Trophies still count.', back: () => UI.openMenu(this.title()), items: [
       { label: 'Act I — Szczecin Army Base (camp)', act: () => this.startCamp(false) },
-      { label: '1. Border Watch', act: () => { UI.menu = null; Game.load('m1'); } },
-      { label: p.mission >= 1 ? '2. Harbour of Fire' : '2. Harbour of Fire  (locked)', disabled: p.mission < 1, act: () => { UI.menu = null; Game.load('m2'); } },
+      { label: '1. Border Watch', act: () => { UI.menu = null; Game.testActive = false; Game.load('m1'); } },
+      { label: p.mission >= 1 ? '2. Harbour of Fire' : '2. Harbour of Fire  (locked)', disabled: p.mission < 1, act: () => { UI.menu = null; Game.testActive = false; Game.load('m2'); } },
       { label: '3. The City Falls  (next update)', disabled: true }
     ] };
   },
-  continueGame() { this.startCamp(false); },
+  continueGame() { Game.testActive = false; this.startCamp(false); },
+  // ---------- test mode: any mission, any checkpoint, with cheats ----------
+  TEST_LIST: [
+    { level: 'camp1', name: 'Act I camp', cps: [[0, 'Wake up in the bunk (intro)'], [1, 'Camp, before Mission 1', 0], [1, 'Camp, after Mission 1', 1], [1, 'Camp, after Mission 2', 2]] },
+    { level: 'm1', name: 'Mission 1: Border Watch', cps: [[0, 'Start: the patrol and the farm'], [1, 'The watchtower'], [2, 'Hold the checkpoint (waves + radio)'], [3, 'The retreat to the truck']] },
+    { level: 'm2', name: 'Mission 2: Harbour of Fire', cps: [[0, 'Start: the container yard'], [1, 'The machine gun'], [2, 'The helicopter'], [3, 'Warehouse 3 and the fuel depot']] }
+  ],
+  testMenu() {
+    const T = Game.test, tog = k => () => { T[k] = !T[k]; };
+    const speeds = [0.5, 1, 1.5, 2, 3];
+    return { title: 'TEST MODE', sub: 'Jump to any mission or checkpoint. Trophies and progress are not saved here.', back: () => UI.openMenu(this.title()), top: 0.12, items: [
+      { label: 'Choose a mission and checkpoint', act: () => UI.openMenu(this.testLevels()) },
+      { label: 'God mode (can\u2019t die)', value: () => onOff(T.god), left: tog('god'), right: tog('god') },
+      { label: 'Infinite ammo and grenades', value: () => onOff(T.ammo), left: tog('ammo'), right: tog('ammo') },
+      { label: 'Game speed', value: () => T.speed + 'x', left: () => { T.speed = speeds[Math.max(0, speeds.indexOf(T.speed) - 1)]; }, right: () => { T.speed = speeds[Math.min(speeds.length - 1, speeds.indexOf(T.speed) + 1)]; } },
+      { label: 'Fast dialogue', value: () => onOff(T.fastTalk), left: tog('fastTalk'), right: tog('fastTalk') },
+      { label: 'Show FPS and position', value: () => onOff(T.fps), left: tog('fps'), right: tog('fps') },
+      { label: 'Back', act: () => UI.openMenu(this.title()) }
+    ] };
+  },
+  testLevels() {
+    const items = [];
+    for (const L of this.TEST_LIST) for (const [cp, label, campMission] of L.cps) items.push({ label: `${L.name}  \u2022  ${label}`, wide: 760, act: () => this.testStart(L.level, cp, campMission) });
+    items.push({ label: 'Back', act: () => UI.openMenu(this.testMenu()) });
+    return { title: 'TEST: PICK A CHECKPOINT', back: () => UI.openMenu(this.testMenu()), top: 0.1, items };
+  },
+  testStart(level, cp, campMission) {
+    UI.menu = null; Game.testActive = true; Game.test.campMission = campMission == null ? null : campMission;
+    Game.load(level, cp);
+  },
   async startCamp(intro) {
     UI.menu = null;
     if (intro) {
@@ -2018,10 +2061,19 @@ const Menus = {
       { label: 'Restart from checkpoint', act: () => { UI.menu = null; Game.restartCheckpoint(); }, disabled: !Game.level || Game.level.isCamp },
       { label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.pause()))) },
       { label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.pause()))) },
+      ...(Game.testActive ? [
+        { label: 'TEST: Jump to checkpoint\u2026', act: () => UI.openMenu(this.testLevels()) },
+        { label: 'TEST: Kill all enemies', act: () => { Game.resume(); Game.testKillAll(); } },
+        { label: 'TEST: Teleport to objective', act: () => { Game.resume(); Game.testTeleport(); } },
+        { label: 'TEST: God mode', value: () => onOff(Game.test.god), left: () => { Game.test.god = !Game.test.god; }, right: () => { Game.test.god = !Game.test.god; } },
+        { label: 'TEST: Infinite ammo', value: () => onOff(Game.test.ammo), left: () => { Game.test.ammo = !Game.test.ammo; }, right: () => { Game.test.ammo = !Game.test.ammo; } },
+        { label: 'TEST: Game speed', value: () => Game.test.speed + 'x', left: () => { const sp = [0.5, 1, 1.5, 2, 3]; Game.test.speed = sp[Math.max(0, sp.indexOf(Game.test.speed) - 1)]; }, right: () => { const sp = [0.5, 1, 1.5, 2, 3]; Game.test.speed = sp[Math.min(4, sp.indexOf(Game.test.speed) + 1)]; } }
+      ] : []),
       { label: 'Quit to start menu', act: () => this.toTitle() }
-    ], back: () => Game.resume(), top: 0.25 };
+    ], back: () => Game.resume(), top: Game.testActive ? 0.1 : 0.25 };
   },
   toTitle() {
+    Game.testActive = false; Game.timeScale = 1;
     Game.gen++; Game.waits = []; UI.clearMessages(); Game.cutscene = false; Game.cam = null; World.player = null;
     Levels.camp1Backdrop(); Game.state = 'title'; Game.black = 1; Game.blackTarget = 0; UI.openMenu(this.title()); Audio.startAmbience('day');
   }
@@ -2256,7 +2308,7 @@ Levels.camp1 = {
   spawn(cp) { return cp === 0 ? [-38.3, 0, -34.6, -2.85] : [-29.3, 0, -18.5, PI]; },
   loadout(pl) { const w = Save.data.progress.loadout || 'beryl'; if (w !== 'beryl') pl.setLoadout(w); pl.armed = true; },
   async script(cp, g) {
-    const P = addCampPeople(false), pl = World.player, prog = Save.data.progress;
+    const P = addCampPeople(false), pl = World.player, prog = Game.testActive && Game.test.campMission != null ? Object.assign({}, Save.data.progress, { mission: Game.test.campMission }) : Save.data.progress;
     const afterM1 = prog.mission >= 1;
     // ---- intro: waking up in Tony's bunk ----
     if (cp === 0) {
@@ -2776,7 +2828,7 @@ Levels.m1 = {
       await Game.fade(1, 0.8);
       Game.trophy('border');
       if (pl.headshots >= 5) Game.trophy('headhunter');
-      Save.data.progress.mission = Math.max(Save.data.progress.mission, 1); Save.data.progress.cp = null; Save.write();
+      if (!Game.testActive) { Save.data.progress.mission = Math.max(Save.data.progress.mission, 1); Save.data.progress.cp = null; Save.write(); }
       Game.cutscene = false; Game.cam = null;
       await Game.missionComplete('Border Watch • Kołbaskowo border crossing');
       Game.load('camp1', 1);
@@ -3137,7 +3189,7 @@ Levels.m2 = {
       await say('Tony', '(It was lost by the end of the week.)', 3.4, COL.tony);
       await Game.fade(1, 0.8);
       Game.trophy('harbour');
-      Save.data.progress.mission = Math.max(Save.data.progress.mission, 2); Save.data.progress.cp = null; Save.write();
+      if (!Game.testActive) { Save.data.progress.mission = Math.max(Save.data.progress.mission, 2); Save.data.progress.cp = null; Save.write(); }
       Game.cutscene = false; Game.cam = null; pl.locked = false;
       await Game.missionComplete('Harbour of Fire • Port of Szczecin');
       Game.load('camp1', 1);

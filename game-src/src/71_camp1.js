@@ -135,7 +135,7 @@ Levels.camp1 = {
   spawn(cp) { return cp === 0 ? [-38.3, 0, -34.6, -2.85] : [-29.3, 0, -18.5, PI]; },
   loadout(pl) { const w = Save.data.progress.loadout || 'beryl'; if (w !== 'beryl') pl.setLoadout(w); pl.armed = true; },
   async script(cp, g) {
-    const P = addCampPeople(false), pl = World.player, prog = Save.data.progress;
+    const P = addCampPeople(false), pl = World.player, prog = Game.testActive && Game.test.campMission != null ? Object.assign({}, Save.data.progress, { mission: Game.test.campMission }) : Save.data.progress;
     const afterM1 = prog.mission >= 1;
     // ---- intro: waking up in Tony's bunk ----
     if (cp === 0) {

@@ -19,6 +19,10 @@ A gritty PS2-style first-person shooter for PC, Android and iPhone. You play Ser
 
 Coming next: Mission 3 (The City Falls).
 
+## Test Mode
+
+On the start menu, **Test Mode** lets you jump straight to any mission and any checkpoint, including the camp before or after each mission. It has god mode, infinite ammo and grenades, game speed from 0.5x to 3x, fast dialogue, and an FPS and position readout. In a test run the pause menu also has jump to checkpoint, kill all enemies, teleport to objective, and quick toggles. Trophies, gold controllers and story progress are never saved in Test Mode.
+
 ## Downloads
 
 Every push to `main` builds everything with GitHub Actions (about 10 minutes):

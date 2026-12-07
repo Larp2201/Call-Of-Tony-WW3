@@ -357,7 +357,7 @@ Levels.m1 = {
       await Game.fade(1, 0.8);
       Game.trophy('border');
       if (pl.headshots >= 5) Game.trophy('headhunter');
-      Save.data.progress.mission = Math.max(Save.data.progress.mission, 1); Save.data.progress.cp = null; Save.write();
+      if (!Game.testActive) { Save.data.progress.mission = Math.max(Save.data.progress.mission, 1); Save.data.progress.cp = null; Save.write(); }
       Game.cutscene = false; Game.cam = null;
       await Game.missionComplete('Border Watch • Kołbaskowo border crossing');
       Game.load('camp1', 1);

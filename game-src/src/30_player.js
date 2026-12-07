@@ -132,7 +132,7 @@ class Player {
       if (want !== this.cur) { this.cur = want; this.swapT = 0.45; this.ads = 0; Audio.reload(0); }
     }
     if (I.hit('KeyG') && this.grenades > 0 && !Game.noGrenades && !this.mounted) {
-      this.grenades--; const e = this.eye(), d = dirOf(this.yaw, this.pitch + 0.25);
+      if (!(Game.testActive && Game.test.ammo)) this.grenades--; const e = this.eye(), d = dirOf(this.yaw, this.pitch + 0.25);
       World.grenades.push(new Grenade([e[0] + d[0] * 0.5, e[1] - 0.1, e[2] + d[2] * 0.5], [d[0] * 15 + this.vel[0], d[1] * 15 + 1, d[2] * 15 + this.vel[2]], this, 2.8));
       Audio.tone(400, 0.08, 0.1, 'triangle');
     }
@@ -156,7 +156,7 @@ class Player {
   fire() {
     const W = this.W;
     if (W.rocket) {
-      this.A.mag--; this.fireCd = 0.6; this.kick = 1.6; this.muzzle = 1;
+      if (!(Game.testActive && Game.test.ammo)) this.A.mag--; this.fireCd = 0.6; this.kick = 1.6; this.muzzle = 1;
       const e = this.eye(), d = dirOf(this.yaw + rand(-1, 1) * lerp(W.spread, W.adsSpread, this.ads), this.pitch + rand(-1, 1) * lerp(W.spread, W.adsSpread, this.ads));
       World.rockets.push(new Rocket([e[0] + d[0] * 0.8, e[1] - 0.05, e[2] + d[2] * 0.8], d, this));
       Audio.noise(0.6, 900, 0.7, 0.7); Audio.tone(90, 0.4, 0.5, 'sawtooth', -40); World.smoke([e[0] - d[0], e[1] - 0.3, e[2] - d[2]], 4, 0.8, 1.2);
@@ -164,7 +164,7 @@ class Player {
       return;
     }
     if (W.mounted) { this.mounted.heat += 0.05; if (this.mounted.heat >= 1) { this.mounted.over = true; Audio.noise(0.6, 4000, 1, 0.25, 'highpass'); } }
-    if (!W.mounted) this.A.mag--; this.fireCd = 60 / W.rpm; this.shots++;
+    if (!W.mounted && !(Game.testActive && Game.test.ammo)) this.A.mag--; this.fireCd = 60 / W.rpm; this.shots++;
     this.muzzle = 1; this.kick = 1; Audio.shot(W.kind);
     const moving = Math.hypot(this.vel[0], this.vel[2]) / 4;
     const spread = lerp(W.spread, W.adsSpread, this.ads) * (1 + moving * 0.8) * lerp(1, 0.6, this.crouch);

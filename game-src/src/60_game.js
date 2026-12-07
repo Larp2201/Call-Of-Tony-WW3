@@ -1,7 +1,7 @@
 // ================= GAME: states, levels, scripting, trophies =================
 const Levels = {};
 const Game = {
-  state: 'title', gen: 0, level: null, levelId: null, cp: 0, cutscene: false, cam: null, marker: null, objExtra: '',
+  state: 'title', gen: 0, testActive: false, test: { god: true, ammo: false, speed: 1, fastTalk: false, fps: true, campMission: null }, fps: 60, level: null, levelId: null, cp: 0, cutscene: false, cam: null, marker: null, objExtra: '',
   black: 1, blackTarget: 0, letterbox: 0, interactables: [], waits: [], alertAll: false, god: false, walkOnly: false, noGrenades: false,
   stats: null, card: null, deathT: 0, titleT: 0, flags: {},
   get player() { return World.player; },
@@ -63,6 +63,7 @@ const Game = {
   },
   // ---------- trophies & collectables ----------
   trophy(id) {
+    if (this.testActive) { UI.toast('Trophy: ' + ((TROPHIES.find(t => t.id === id) || {}).name || id), 'Not saved in test mode', '#7fe07f', 2.5); return; }
     const T = TROPHIES.find(t => t.id === id); if (!T || Save.data.trophies[id]) return;
     Save.data.trophies[id] = Date.now(); Save.write(); Audio.trophy();
     UI.toast(T.name, 'Trophy unlocked • ' + T.tier.toUpperCase(), TIER_COL[T.tier], 4.5);
@@ -70,6 +71,7 @@ const Game = {
   },
   goldCount() { return Object.keys(Save.data.gold).length; },
   collectGold(key) {
+    if (this.testActive) { UI.toast('Gold controller', 'Not saved in test mode', '#7fe07f', 2); return; }
     if (Save.data.gold[key]) return; Save.data.gold[key] = 1; Save.write(); Audio.pickup();
     UI.toast('Gold controller found', `${this.goldCount()} / ${GOLD_TOTAL}`, '#f0c540', 3);
     if (this.goldCount() >= GOLD_TOTAL) this.trophy('gold');
@@ -98,6 +100,8 @@ const Game = {
     Promise.resolve().then(() => L.script(cp, g)).catch(e => console.error(e));
   },
   restartCheckpoint() { this.load(this.levelId, this.cp); },
+  testKillAll() { for (const a of World.actors) if (a.team === 'enemy' && !a.dead) a.damage(9999, World.player, false); },
+  testTeleport() { const m = this.marker && (this.marker.p || this.marker); if (!m || !World.player) return; World.player.pos = [m[0] + 1.2, Math.max(0, m[1] - 1), m[2] + 1.2]; World.player.vel = [0, 0, 0]; },
   onPlayerDeath() {
     Save.data.stats.deaths++; Save.write();
     this.deathT = 0; this.state = 'dead'; this.deathQuote = pick(DEATH_QUOTES);
@@ -122,6 +126,8 @@ const Game = {
   // ---------- per-frame ----------
   update(dt) {
     Input.pollGamepad(); Touch.feed();
+    if (dt > 0) this.fps = lerp(this.fps, 1 / Math.max(0.001, dt / (this.timeScale || 1)), 0.05);
+    this.god = this.testActive && this.test.god; this.timeScale = this.testActive ? this.test.speed : 1;
     // fades
     if (this.black !== this.blackTarget) { const sp = (this.fadeSpeed || 1.5) * dt; this.black += clamp(this.blackTarget - this.black, -sp, sp); }
     if (this.state === 'title') { this.titleT += dt; World.update(dt * 0.5); UI.menuInput(); }

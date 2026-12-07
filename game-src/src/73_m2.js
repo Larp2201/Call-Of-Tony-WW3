@@ -351,7 +351,7 @@ Levels.m2 = {
       await say('Tony', '(It was lost by the end of the week.)', 3.4, COL.tony);
       await Game.fade(1, 0.8);
       Game.trophy('harbour');
-      Save.data.progress.mission = Math.max(Save.data.progress.mission, 2); Save.data.progress.cp = null; Save.write();
+      if (!Game.testActive) { Save.data.progress.mission = Math.max(Save.data.progress.mission, 2); Save.data.progress.cp = null; Save.write(); }
       Game.cutscene = false; Game.cam = null; pl.locked = false;
       await Game.missionComplete('Harbour of Fire • Port of Szczecin');
       Game.load('camp1', 1);

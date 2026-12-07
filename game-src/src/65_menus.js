@@ -10,6 +10,7 @@ const Menus = {
     items.push({ label: 'New Game', act: () => UI.openMenu(this.difficulty()) });
     items.push({ label: 'Mission Select', act: () => UI.openMenu(this.missionSelect()) });
     items.push({ label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.title()))) });
+    items.push({ label: 'Test Mode', act: () => UI.openMenu(this.testMenu()) });
     items.push({ label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.title()))) });
     return { titleBig: true, items, top: 0.24, dim: 0.35, footer: 'v0.4 • Act I in progress • PC: WASD, mouse, Shift run, C crouch, R reload, G grenade, Q swap, V knife, E use', draw: (g, s, W, H) => {
       UI.text(`Gold controllers ${Game.goldCount()} / ${GOLD_TOTAL}`, W - 30 * s, H - 34 * s, UI.font(13), '#f0c540', 'right');
@@ -18,19 +19,48 @@ const Menus = {
   difficulty() {
     const desc = ['Enemies barely hit you. For enjoying the story.', 'A fair fight.', 'You will die. Use cover.', 'One mistake and you’re done. Tony never dies?'];
     return { title: 'NEW GAME', sub: 'Choose a difficulty', back: () => UI.openMenu(this.title()), sel: SET().difficulty,
-      items: DIFF.map((d, i) => ({ label: d.name, act: () => { SET().difficulty = i; Save.data.progress = { act: 1, mission: 0, campDone: {}, started: true }; Save.write(); this.startCamp(true); } })),
+      items: DIFF.map((d, i) => ({ label: d.name, act: () => { Game.testActive = false; SET().difficulty = i; Save.data.progress = { act: 1, mission: 0, campDone: {}, started: true }; Save.write(); this.startCamp(true); } })),
       draw: (g, s, W, H) => { const m = UI.menu; UI.text(desc[m.sel] || '', W * 0.08, H * 0.2 + 120 * s + DIFF.length * 42 * s, UI.font(16), '#cfc8b0'); } };
   },
   missionSelect() {
     const p = Save.data.progress;
     return { title: 'MISSION SELECT', sub: 'Replay anything you have unlocked. Trophies still count.', back: () => UI.openMenu(this.title()), items: [
       { label: 'Act I — Szczecin Army Base (camp)', act: () => this.startCamp(false) },
-      { label: '1. Border Watch', act: () => { UI.menu = null; Game.load('m1'); } },
-      { label: p.mission >= 1 ? '2. Harbour of Fire' : '2. Harbour of Fire  (locked)', disabled: p.mission < 1, act: () => { UI.menu = null; Game.load('m2'); } },
+      { label: '1. Border Watch', act: () => { UI.menu = null; Game.testActive = false; Game.load('m1'); } },
+      { label: p.mission >= 1 ? '2. Harbour of Fire' : '2. Harbour of Fire  (locked)', disabled: p.mission < 1, act: () => { UI.menu = null; Game.testActive = false; Game.load('m2'); } },
       { label: '3. The City Falls  (next update)', disabled: true }
     ] };
   },
-  continueGame() { this.startCamp(false); },
+  continueGame() { Game.testActive = false; this.startCamp(false); },
+  // ---------- test mode: any mission, any checkpoint, with cheats ----------
+  TEST_LIST: [
+    { level: 'camp1', name: 'Act I camp', cps: [[0, 'Wake up in the bunk (intro)'], [1, 'Camp, before Mission 1', 0], [1, 'Camp, after Mission 1', 1], [1, 'Camp, after Mission 2', 2]] },
+    { level: 'm1', name: 'Mission 1: Border Watch', cps: [[0, 'Start: the patrol and the farm'], [1, 'The watchtower'], [2, 'Hold the checkpoint (waves + radio)'], [3, 'The retreat to the truck']] },
+    { level: 'm2', name: 'Mission 2: Harbour of Fire', cps: [[0, 'Start: the container yard'], [1, 'The machine gun'], [2, 'The helicopter'], [3, 'Warehouse 3 and the fuel depot']] }
+  ],
+  testMenu() {
+    const T = Game.test, tog = k => () => { T[k] = !T[k]; };
+    const speeds = [0.5, 1, 1.5, 2, 3];
+    return { title: 'TEST MODE', sub: 'Jump to any mission or checkpoint. Trophies and progress are not saved here.', back: () => UI.openMenu(this.title()), top: 0.12, items: [
+      { label: 'Choose a mission and checkpoint', act: () => UI.openMenu(this.testLevels()) },
+      { label: 'God mode (can\u2019t die)', value: () => onOff(T.god), left: tog('god'), right: tog('god') },
+      { label: 'Infinite ammo and grenades', value: () => onOff(T.ammo), left: tog('ammo'), right: tog('ammo') },
+      { label: 'Game speed', value: () => T.speed + 'x', left: () => { T.speed = speeds[Math.max(0, speeds.indexOf(T.speed) - 1)]; }, right: () => { T.speed = speeds[Math.min(speeds.length - 1, speeds.indexOf(T.speed) + 1)]; } },
+      { label: 'Fast dialogue', value: () => onOff(T.fastTalk), left: tog('fastTalk'), right: tog('fastTalk') },
+      { label: 'Show FPS and position', value: () => onOff(T.fps), left: tog('fps'), right: tog('fps') },
+      { label: 'Back', act: () => UI.openMenu(this.title()) }
+    ] };
+  },
+  testLevels() {
+    const items = [];
+    for (const L of this.TEST_LIST) for (const [cp, label, campMission] of L.cps) items.push({ label: `${L.name}  \u2022  ${label}`, wide: 760, act: () => this.testStart(L.level, cp, campMission) });
+    items.push({ label: 'Back', act: () => UI.openMenu(this.testMenu()) });
+    return { title: 'TEST: PICK A CHECKPOINT', back: () => UI.openMenu(this.testMenu()), top: 0.1, items };
+  },
+  testStart(level, cp, campMission) {
+    UI.menu = null; Game.testActive = true; Game.test.campMission = campMission == null ? null : campMission;
+    Game.load(level, cp);
+  },
   async startCamp(intro) {
     UI.menu = null;
     if (intro) {
@@ -91,10 +121,19 @@ const Menus = {
       { label: 'Restart from checkpoint', act: () => { UI.menu = null; Game.restartCheckpoint(); }, disabled: !Game.level || Game.level.isCamp },
       { label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.pause()))) },
       { label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.pause()))) },
+      ...(Game.testActive ? [
+        { label: 'TEST: Jump to checkpoint\u2026', act: () => UI.openMenu(this.testLevels()) },
+        { label: 'TEST: Kill all enemies', act: () => { Game.resume(); Game.testKillAll(); } },
+        { label: 'TEST: Teleport to objective', act: () => { Game.resume(); Game.testTeleport(); } },
+        { label: 'TEST: God mode', value: () => onOff(Game.test.god), left: () => { Game.test.god = !Game.test.god; }, right: () => { Game.test.god = !Game.test.god; } },
+        { label: 'TEST: Infinite ammo', value: () => onOff(Game.test.ammo), left: () => { Game.test.ammo = !Game.test.ammo; }, right: () => { Game.test.ammo = !Game.test.ammo; } },
+        { label: 'TEST: Game speed', value: () => Game.test.speed + 'x', left: () => { const sp = [0.5, 1, 1.5, 2, 3]; Game.test.speed = sp[Math.max(0, sp.indexOf(Game.test.speed) - 1)]; }, right: () => { const sp = [0.5, 1, 1.5, 2, 3]; Game.test.speed = sp[Math.min(4, sp.indexOf(Game.test.speed) + 1)]; } }
+      ] : []),
       { label: 'Quit to start menu', act: () => this.toTitle() }
-    ], back: () => Game.resume(), top: 0.25 };
+    ], back: () => Game.resume(), top: Game.testActive ? 0.1 : 0.25 };
   },
   toTitle() {
+    Game.testActive = false; Game.timeScale = 1;
     Game.gen++; Game.waits = []; UI.clearMessages(); Game.cutscene = false; Game.cam = null; World.player = null;
     Levels.camp1Backdrop(); Game.state = 'title'; Game.black = 1; Game.blackTarget = 0; UI.openMenu(this.title()); Audio.startAmbience('day');
   }

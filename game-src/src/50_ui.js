@@ -33,7 +33,7 @@ const UI = {
   // ---------- messages ----------
   say(who, text, dur, col) {
     return new Promise(res => {
-      const line = { who, text, dur: dur || clamp(1.6 + text.length * 0.055, 2.2, 7), t: 0, col: col || '#f2d27a', res };
+      const line = { who, text, dur: (dur || clamp(1.6 + text.length * 0.055, 2.2, 7)) * (Game.testActive && Game.test.fastTalk ? 0.3 : 1), t: 0, col: col || '#f2d27a', res };
       this.subs.push(line); if (who && who !== '') Audio.radio();
     });
   },
@@ -151,6 +151,13 @@ const UI = {
       this.text(t.text, x + 62 * s, y + 22 * s, this.font(15), '#f2eedf'); if (t.sub) this.text(t.sub, x + 62 * s, y + 44 * s, this.font(13), t.col);
     }
     if (Game.state === 'play' && Input.touch && !cut) Touch.draw(g, s);
+    if (Game.testActive) {
+      const T = Game.test, tags = ['TEST MODE'];
+      if (T.god) tags.push('GOD'); if (T.ammo) tags.push('INF AMMO'); if (T.speed !== 1) tags.push(T.speed + 'x');
+      if (T.fps) tags.push(Math.round(Game.fps) + ' FPS');
+      if (pl) tags.push(`x ${pl.pos[0].toFixed(0)} z ${pl.pos[2].toFixed(0)}`);
+      this.text(tags.join('  \u2022  '), W / 2, H - 14 * s, this.font(12), '#7fe07f', 'center');
+    }
     // title card / fades handled by Game
   },
   // ---------- menus ----------

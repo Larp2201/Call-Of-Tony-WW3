@@ -451,9 +451,9 @@ const GL = {
     fill(36, '#d9cfa8'); { const [x, y] = at(36); g.fillStyle = '#c8102e'; g.fillRect(x + 4, y + 4, T - 8, 18); g.fillStyle = '#fff'; g.font = 'bold 8px sans-serif'; g.fillText('WOJSKO', x + 14, y + 16); g.fillStyle = '#3b4430'; g.fillRect(x + 16, y + 26, 32, 30); g.fillStyle = '#222'; g.font = '6px sans-serif'; g.fillText('BRONIMY POLSKI', x + 6, y + 62); }
     // 37-41 squad faces
     face(37, '#d4a483', '#4a3a2a', '#3a2a1a', { beard: '#4a3a2a' }); // Marek
-    face(38, '#dcb595', '#8a4520', '#2f4a2a', { brow: '#6a3418' }); // Kuba
+    face(38, '#dcb595', '#8a4520', '#2f4a2a', { brow: '#6a3418' }); // Bartek
     face(39, '#e0b8a0', '#2a1c14', '#3a5a6a', { longHair: true }); // Ola
-    face(40, '#cfa080', '#1e1e1e', '#2b1f15', { glasses: true }); // Damian
+    face(40, '#cfa080', '#1e1e1e', '#2b1f15', { glasses: true }); // Szymon
     face(41, '#c49474', '#8a8a8a', '#2a2a2a', { moustache: '#7a7a7a', scar: true }); // Kapitan
     face(42, '#b89070', '#2a2a2a', '#1a1a1a', { balaclava: true }); // enemy
     // 43 gas mask
@@ -631,6 +631,10 @@ class MeshBuilder {
       if (capB[1] > 0.001) this.tri([0, capB[0], 0], P(capB[1], capB[0], i + 1), P(capB[1], capB[0], i), [0, -1, 0], [0.5, 0.97], [(i + 1.5) / n, 0.97], [(i + 0.5) / n, 0.97], 0, [0.6, 0.6, 0.6]);
     }
   }
+  latheAt(prof, n, cx, cy, cz, sx, sy, sz, tile, col = [1, 1, 1]) {
+    const t = new MeshBuilder(); t.lathe(prof, n); const tx = tile % ATLAS_N, ty = Math.floor(tile / ATLAS_N);
+    for (let i = 0; i < t.v.length; i += 13) { const v = t.v.slice(i, i + 13); v[0] = cx + v[0] * sx; v[1] = cy + v[1] * sy; v[2] = cz + v[2] * sz; v[6] *= Math.max(1, sx * 2); v[7] *= Math.max(1, sy / 2); v[8] = tx; v[9] = ty; v[10] *= col[0]; v[11] *= col[1]; v[12] *= col[2]; this.v.push(...v); }
+  }
   quad(tile, col) { this.face([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1], 1, 1, tile, col); }
   // a sloped roof / ramp along X rising toward +X? generic: four corners given
   slope(a, b, c, d, tile, col, uw = 2, uh = 2) {
@@ -651,7 +655,7 @@ const World = {
   env: null, player: null, time: 0, decals: [], grenades: [], tracers: [], shake: 0, flash: [1, 1, 1, 0], dyn: [],
   reset(env) {
     this.mbs = [new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder()]; this.mb = this.mbs[0]; this.mesh = null; this.meshes = []; this.solids = []; this.props = []; this.actors = []; this.fx = [];
-    this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = [];
+    this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = []; this.rockets = []; this.rocketTargets = [];
     this.env = Object.assign({ sun: [0.4, -0.8, 0.3], sunCol: [0.5, 0.5, 0.45], amb: [0.35, 0.35, 0.35], fog: [0.2, 0.22, 0.25], fogD: 0.02, sky: [0.2, 0.22, 0.25] }, env);
     const s = this.env.sun, l = Math.hypot(...s); this.env.sun = s.map(v => v / l);
     this.time = 0; this.shake = 0; this.flash = [1, 1, 1, 0];
@@ -785,7 +789,11 @@ const World = {
       if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], a.center())) a.damage(dmg * (1 - d / radius) ** 1.2 * (a.team === 'ally' ? 0.25 : 1), src, false, p);
     }
   },
-  tracer(a, b, col = [1, 0.85, 0.5]) { this.tracers.push({ a: a.slice(), b: b.slice(), life: 0.06, col }); },
+  tracer(a, b, col = [1, 0.85, 0.5]) {
+    // a shot coming at Tony stops short of the camera instead of filling the screen
+    if (this.player) { const e = this.player.eye(), d = dist3(b, e); if (d < 2.5) { const L = dist3(a, b) || 1, k = Math.max(0, (L - 2.5) / L); b = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; } }
+    this.tracers.push({ a: a.slice(), b: b.slice(), life: 0.06, col });
+  },
   impact(p, n) {
     this.spark(p, 4, [1, 0.85, 0.5], 3, 0.04, 0.2);
     this.dust(p, 3, [0.45, 0.42, 0.36], 1, 0.12, 0.5);
@@ -809,6 +817,7 @@ const World = {
     this.flash[3] = Math.max(0, this.flash[3] - dt * 2);
     for (const g of this.grenades) g.update(dt);
     this.grenades = this.grenades.filter(g => !g.done);
+    for (const r of this.rockets) r.update(dt); this.rockets = this.rockets.filter(r => !r.done);
     for (const a of this.actors) a.update(dt);
     for (const d of this.dyn) if (d.update) d.update(dt);
     for (const t of this.triggers) if (!t.done && this.player) { const p = this.player.pos; if (p[0] > t.min[0] && p[0] < t.max[0] && p[2] > t.min[2] && p[2] < t.max[2]) { t.done = !t.repeat; t.fn(); } }
@@ -823,6 +832,7 @@ const World = {
     gl0.disable(gl0.POLYGON_OFFSET_FILL);
     for (const d of this.dyn) if (d.draw) d.draw();
     for (const a of this.actors) a.draw();
+    for (const r of this.rockets) { const yaw = Math.atan2(-r.v[0], -r.v[2]), pitch = Math.atan2(r.v[1], Math.hypot(r.v[0], r.v[2])); GL.drawMesh(GL.meshes.head, M4.chain(M4.T(r.p[0], r.p[1], r.p[2]), M4.RY(yaw), M4.RX(pitch - PI / 2), M4.S(0.12, 0.5, 0.12)), TILE.helmet, [0.6, 0.6, 0.5]); GL.box(M4.chain(M4.T(r.p[0] - r.v[0] * 0.012, r.p[1] - r.v[1] * 0.012, r.p[2] - r.v[2] * 0.012), M4.S(0.25)), TILE.glow, [1, 0.7, 0.3], [1, 1], 1); }
     for (const g of this.grenades) GL.box(M4.chain(M4.T(g.p[0], g.p[1], g.p[2]), M4.RX(g.spin), M4.S(0.1, 0.13, 0.1)), TILE.helmet);
     // decals (scorch marks, bullet holes)
     gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-6, -24);
@@ -918,6 +928,26 @@ function drawHumanoid(h) {
   for (const [mesh, M, sx, sy, sz, tile, col] of parts) GL.drawMesh(mesh, M4.chain(M, M4.S(sx, sy, sz)), tile, col);
 }
 
+// ================= ROCKET (RPG and helicopter rockets) =================
+class Rocket {
+  constructor(p, d, owner, speed = 55, dmg = 220, radius = 6) { this.p = p.slice(); this.v = d.map(x => x * speed); this.owner = owner; this.life = 6; this.done = false; this.dmg = dmg; this.radius = radius; this.trail = 0; }
+  update(dt) {
+    this.life -= dt; this.v[1] -= 1.2 * dt;
+    const step = [this.v[0] * dt, this.v[1] * dt, this.v[2] * dt], L = Math.hypot(...step), n = step.map(x => x / L);
+    let hitT = World.rayStatic(this.p, n, L).t, hit = hitT < L;
+    for (const t of World.rocketTargets) { const tt = t.rocketHit(this.p, n, L, this.owner); if (tt != null && tt < hitT) { hitT = tt; hit = true; } }
+    for (const a of World.actors) { if (a.dead || a === this.owner || (this.owner && this.owner.team && a.team === this.owner.team)) continue; const h = a.rayHit(this.p, n, L); if (h && h.t < hitT) { hitT = h.t; hit = true; } }
+    if (this.p[1] < -0.8) hit = true;
+    if (hit || this.life <= 0) {
+      const hp = [this.p[0] + n[0] * Math.min(hitT, L), this.p[1] + n[1] * Math.min(hitT, L), this.p[2] + n[2] * Math.min(hitT, L)];
+      this.done = true; World.explode(hp, this.radius, this.dmg, this.owner, 1.2); return;
+    }
+    this.p = [this.p[0] + step[0], this.p[1] + step[1], this.p[2] + step[2]];
+    this.trail -= dt; if (this.trail <= 0) { this.trail = 0.02; World.fx.push({ p: this.p.slice(), v: [rand(-0.3, 0.3), rand(0.2, 0.6), rand(-0.3, 0.3)], life: 1.4, max: 1.4, size: 0.35, col: [0.7, 0.68, 0.64], tile: TILE.plain, grav: 0.2, emit: 0, grow: 1.6, alpha: 0.7 }); }
+    Audio.noise(0.04, 1200, 1, 0.05, 'bandpass', this.p);
+  }
+}
+
 // ================= GRENADE =================
 class Grenade {
   constructor(p, v, owner, fuse = 3) { this.p = p.slice(); this.v = v.slice(); this.owner = owner; this.fuse = fuse; this.spin = 0; this.done = false; }
@@ -948,6 +978,8 @@ const WEAPONS = {
   beryl: { name: 'wz.96 Beryl', kind: 'ar', auto: true, rpm: 700, dmg: 34, mag: 30, reserve: 180, spread: 0.018, adsSpread: 0.004, recoil: 0.018, reload: 2.1, range: 120, adsFov: 0.72, pellets: 1, tile: TILE.black, len: 0.62 },
   glauberyt: { name: 'PM-98 Glauberyt', kind: 'smg', auto: true, rpm: 900, dmg: 24, mag: 25, reserve: 200, spread: 0.026, adsSpread: 0.009, recoil: 0.012, reload: 1.7, range: 70, adsFov: 0.8, pellets: 1, tile: TILE.black, len: 0.42 },
   mossberg: { name: 'Mossberg 590', kind: 'shotgun', auto: false, rpm: 75, dmg: 22, mag: 8, reserve: 40, spread: 0.07, adsSpread: 0.05, recoil: 0.07, reload: 3.0, range: 30, adsFov: 0.85, pellets: 9, tile: TILE.black, len: 0.7, stock: TILE.wood },
+  ukm: { name: 'UKM-2000 (mounted)', kind: 'lmg', auto: true, rpm: 780, dmg: 42, mag: 9999, reserve: 0, spread: 0.014, adsSpread: 0.006, recoil: 0.006, reload: 0, range: 160, adsFov: 0.75, pellets: 1, tile: TILE.black, len: 0.9, mounted: true },
+  rpg: { name: 'RPG-7', kind: 'rpg', auto: false, rpm: 30, dmg: 0, mag: 1, reserve: 4, spread: 0.004, adsSpread: 0.002, recoil: 0.09, reload: 2.6, range: 300, adsFov: 0.7, pellets: 1, tile: TILE.helmet, len: 0.95, rocket: true },
   vis: { name: 'VIS-100', kind: 'pistol', auto: false, rpm: 400, dmg: 30, mag: 15, reserve: 60, spread: 0.02, adsSpread: 0.008, recoil: 0.03, reload: 1.4, range: 60, adsFov: 0.85, pellets: 1, tile: TILE.black, len: 0.2, pistol: true }
 };
 const DIFF = [
@@ -968,6 +1000,17 @@ class Player {
     for (const w of this.loadout) this.giveWeapon(w, true);
   }
   giveWeapon(id, keep) { const W = WEAPONS[id]; this.ammo[id] = { mag: W.mag, res: W.reserve }; }
+  mount(o) {
+    if (this.mounted) return;
+    this.prevLoadout = this.loadout.slice(); this.prevCur = this.cur;
+    this.loadout = ['ukm', this.loadout[1]]; this.ammo.ukm = { mag: 9999, res: 0 }; this.cur = 0; this.reloading = 0; this.swapT = 0.3;
+    this.mounted = { pos: o.pos.slice(), yaw: o.yaw, arc: o.arc || 1.1, heat: 0, over: false, gun: o };
+    this.pos = o.pos.slice(); this.vel = [0, 0, 0]; this.yaw = o.yaw; this.pitch = -0.05; this.crouch = 0; Audio.reload(1);
+  }
+  dismount() {
+    if (!this.mounted) return; this.mounted = null;
+    this.loadout = this.prevLoadout || ['beryl', 'vis']; this.cur = this.prevCur || 0; this.swapT = 0.3; Audio.reload(0);
+  }
   setLoadout(primary) { this.loadout[0] = primary; this.giveWeapon(primary); if (this.cur === 0) this.reloading = 0; }
   get W() { return WEAPONS[this.loadout[this.cur]]; }
   get A() { return this.ammo[this.loadout[this.cur]]; }
@@ -1014,6 +1057,11 @@ class Player {
       if (I.key('KeyW')) fz += 1; if (I.key('KeyS')) fz -= 1; if (I.key('KeyA')) fx -= 1; if (I.key('KeyD')) fx += 1;
       fx += V.lx; fz -= V.ly;
     }
+    if (this.mounted) {
+      fx = fz = 0; this.vel = [0, 0, 0]; this.pos = this.mounted.pos.slice(); this.crouch = 0;
+      const M = this.mounted; this.yaw = M.yaw + clamp(angDiff(M.yaw, this.yaw), -M.arc, M.arc); this.pitch = clamp(this.pitch, -0.45, 0.3);
+      M.heat = Math.max(0, M.heat - dt * (M.over ? 0.32 : 0.42)); if (M.over && M.heat < 0.3) M.over = false;
+    }
     const fl = Math.hypot(fx, fz); if (fl > 1) { fx /= fl; fz /= fl; }
     const wantCrouch = ctl && (I.key('KeyC') || I.key('ControlLeft') || this.crouchToggle);
     if (I.hit('KeyC') && (I.gp || I.touch)) this.crouchToggle = !this.crouchToggle;
@@ -1030,7 +1078,7 @@ class Player {
     this.vel[0] += (tx - this.vel[0]) * clamp(acc * dt, 0, 1); this.vel[2] += (tz - this.vel[2]) * clamp(acc * dt, 0, 1);
     this.vel[1] -= 18 * dt;
     if (ctl && (I.hit('Space')) && this.ground && this.crouch < 0.3) { this.vel[1] = 6; this.ground = false; }
-    const r = World.moveBody(this.pos, this.vel, this.r, this.height(), dt);
+    const r = this.mounted ? { ground: true } : World.moveBody(this.pos, this.vel, this.r, this.height(), dt);
     this.ground = r.ground;
     const hs = Math.hypot(this.vel[0], this.vel[2]);
     if (this.ground && hs > 0.5) {
@@ -1052,12 +1100,13 @@ class Player {
     }
     if (!ctl || !this.armed) return;
     const usedInteract = Game.tryInteract();
+    if (this.mounted) { if (Game.canDismount && !usedInteract && (I.hit('KeyE') || I.hit('UseAlt'))) this.dismount(); }
     if ((I.hit('KeyR') && !usedInteract) && !this.reloading && this.A.mag < this.W.mag && this.A.res > 0) this.startReload();
-    if ((I.hit('KeyQ') || I.hit('Wheel') || I.hit('Digit1') || I.hit('Digit2')) && !this.reloading) {
+    if (!this.mounted && (I.hit('KeyQ') || I.hit('Wheel') || I.hit('Digit1') || I.hit('Digit2')) && !this.reloading) {
       const want = I.hit('Digit1') ? 0 : I.hit('Digit2') ? 1 : 1 - this.cur;
       if (want !== this.cur) { this.cur = want; this.swapT = 0.45; this.ads = 0; Audio.reload(0); }
     }
-    if (I.hit('KeyG') && this.grenades > 0 && !Game.noGrenades) {
+    if (I.hit('KeyG') && this.grenades > 0 && !Game.noGrenades && !this.mounted) {
       this.grenades--; const e = this.eye(), d = dirOf(this.yaw, this.pitch + 0.25);
       World.grenades.push(new Grenade([e[0] + d[0] * 0.5, e[1] - 0.1, e[2] + d[2] * 0.5], [d[0] * 15 + this.vel[0], d[1] * 15 + 1, d[2] * 15 + this.vel[2]], this, 2.8));
       Audio.tone(400, 0.08, 0.1, 'triangle');
@@ -1066,7 +1115,7 @@ class Player {
     const trig = I.mouse.left || V.fire;
     const trigPressed = I.mouse.leftPressed || (V.fire && !this.prevFire);
     this.prevFire = V.fire;
-    if (trig && this.swapT <= 0 && !this.reloading && this.fireCd <= 0 && !this.noFire) {
+    if (trig && this.swapT <= 0 && !this.reloading && this.fireCd <= 0 && !this.noFire && !(this.mounted && this.mounted.over)) {
       if (this.W.auto || trigPressed) {
         if (this.A.mag > 0) this.fire();
         else if (trigPressed) { Audio.empty(); if (this.A.res > 0) this.startReload(); this.fireCd = 0.25; }
@@ -1080,7 +1129,17 @@ class Player {
     for (const a of World.actors) { if (a.dead || a.team !== 'enemy') continue; const c = a.center(); if (dist3(e, c) < 2.2) { const want = M4.lookAt(e, c); if (Math.abs(angDiff(this.yaw, want.yaw)) < 0.6) { a.damage(200, this, false, e); Audio.hit(); break; } } }
   }
   fire() {
-    const W = this.W; this.A.mag--; this.fireCd = 60 / W.rpm; this.shots++;
+    const W = this.W;
+    if (W.rocket) {
+      this.A.mag--; this.fireCd = 0.6; this.kick = 1.6; this.muzzle = 1;
+      const e = this.eye(), d = dirOf(this.yaw + rand(-1, 1) * lerp(W.spread, W.adsSpread, this.ads), this.pitch + rand(-1, 1) * lerp(W.spread, W.adsSpread, this.ads));
+      World.rockets.push(new Rocket([e[0] + d[0] * 0.8, e[1] - 0.05, e[2] + d[2] * 0.8], d, this));
+      Audio.noise(0.6, 900, 0.7, 0.7); Audio.tone(90, 0.4, 0.5, 'sawtooth', -40); World.smoke([e[0] - d[0], e[1] - 0.3, e[2] - d[2]], 4, 0.8, 1.2);
+      this.pitch += 0.04; World.shake = Math.max(World.shake, 0.35);
+      return;
+    }
+    if (W.mounted) { this.mounted.heat += 0.05; if (this.mounted.heat >= 1) { this.mounted.over = true; Audio.noise(0.6, 4000, 1, 0.25, 'highpass'); } }
+    if (!W.mounted) this.A.mag--; this.fireCd = 60 / W.rpm; this.shots++;
     this.muzzle = 1; this.kick = 1; Audio.shot(W.kind);
     const moving = Math.hypot(this.vel[0], this.vel[2]) / 4;
     const spread = lerp(W.spread, W.adsSpread, this.ads) * (1 + moving * 0.8) * lerp(1, 0.6, this.crouch);
@@ -1116,6 +1175,26 @@ class Player {
       if (tile === sleeve && sz > sx * 2) GL.drawMesh(GL.meshes.limb, M4.chain(base, M4.T(px, py, pz), M4.RX(PI / 2), M4.S(sx, sz, sy)), tile, col, uv);
       else GL.drawMesh(mesh, M4.chain(base, M4.T(px, py, pz), M4.S(sx, sy, sz)), tile, col, uv);
     };
+    if (W.mounted) {
+      const k = this.kick * 0.03, jit = this.muzzle > 0.2 ? rand(-0.003, 0.003) : 0;
+      const mb = M4.chain(M4.T(cam.x, cam.y, cam.z), M4.RY(cam.yaw), M4.RX(cam.pitch), M4.T(jit + 0.02, -0.27 + jit, -0.72 + k));
+      const MB = (px, py, pz, sx, sy, sz, tile, col = [0.7, 0.7, 0.68]) => GL.box(M4.chain(mb, M4.T(px, py, pz), M4.S(sx, sy, sz)), tile, col);
+      MB(0, 0, 0, 0.1, 0.12, 0.55, TILE.black); MB(0, 0.02, -0.55, 0.04, 0.04, 0.6, TILE.black, [0.45, 0.45, 0.45]);
+      MB(0, 0.03, -0.42, 0.065, 0.065, 0.3, TILE.black, [0.35, 0.35, 0.35]); MB(-0.12, -0.03, 0.02, 0.12, 0.14, 0.18, TILE.helmet, [0.7, 0.75, 0.6]);
+      MB(0, 0.09, 0.08, 0.02, 0.05, 0.02, TILE.black); MB(0, -0.12, 0.18, 0.05, 0.14, 0.05, TILE.black); MB(0, -0.06, 0.32, 0.08, 0.1, 0.18, TILE.black);
+      for (const sx of [-1, 1]) { MB(sx * 0.13, -0.09, 0.2, 0.06, 0.06, 0.08, TILE.skin, [0.95, 0.82, 0.75]); GL.drawMesh(GL.meshes.limb, M4.chain(mb, M4.T(sx * 0.16, -0.15, 0.4), M4.RX(PI / 2), M4.S(0.08, 0.3, 0.08)), sleeve, sc); }
+      if (this.muzzle > 0.1) GL.box(M4.chain(mb, M4.T(0, 0.02, -0.9), M4.RZ(Math.random() * 3), M4.S(0.12 * this.muzzle, 0.12 * this.muzzle, 0.16)), TILE.glow, [1, 0.8, 0.4], [1, 1], 1);
+      return;
+    }
+    if (W.rocket) {
+      GL.drawMesh(GL.meshes.limb, M4.chain(base, M4.T(-0.02, 0.03, -0.05), M4.RX(PI / 2), M4.S(0.07, 0.9, 0.07)), TILE.helmet, [0.75, 0.7, 0.55]);
+      B(0, -0.06, -0.05, 0.03, 0.09, 0.04, TILE.black); B(0, -0.06, 0.12, 0.03, 0.09, 0.04, TILE.black); B(-0.045, 0.06, -0.05, 0.02, 0.05, 0.1, TILE.black);
+      if (this.A.mag > 0 && !this.reloading) { GL.drawMesh(GL.meshes.head, M4.chain(base, M4.T(-0.02, 0.03, -0.55), M4.RX(-PI / 2), M4.S(0.1, 0.22, 0.1)), TILE.helmet, [0.55, 0.6, 0.45]); }
+      B(0.0, -0.075, -0.06, 0.06, 0.05, 0.07, TILE.skin, [0.95, 0.82, 0.75]); B(-0.04, -0.1, 0.1, 0.07, 0.07, 0.3, sleeve, sc);
+      B(0.01, -0.08, 0.13, 0.055, 0.06, 0.06, TILE.skin, [0.95, 0.82, 0.75]); B(0.03, -0.11, 0.3, 0.08, 0.08, 0.28, sleeve, sc);
+      if (this.muzzle > 0.1) { GL.box(M4.chain(base, M4.T(-0.02, 0.03, -0.55), M4.S(0.2 * this.muzzle)), TILE.glow, [1, 0.7, 0.3], [1, 1], 1); GL.box(M4.chain(base, M4.T(-0.02, 0.03, 0.45), M4.S(0.3 * this.muzzle)), TILE.glow, [1, 0.8, 0.5], [1, 1], 1); }
+      return;
+    }
     if (W.pistol) {
       B(0, 0, -0.06, 0.03, 0.04, 0.17, TILE.black, [0.6, 0.6, 0.6]);
       B(0, -0.04, 0.0, 0.028, 0.08, 0.04, TILE.black);
@@ -1222,7 +1301,7 @@ class Soldier {
     const spd = (this.run ? 4.2 : 1.6) * this.speed * (this.crouch ? 0.5 : 1);
     const ml = Math.hypot(mvx, mvz); if (ml > 1) { mvx /= ml; mvz /= ml; }
     this.vel[0] = mvx * spd; this.vel[2] = mvz * spd; this.vel[1] -= 18 * dt;
-    const r = World.moveBody(this.pos, this.vel, 0.28, 1.7, dt);
+    const r = this.noclip ? (this.pos[0] += this.vel[0] * dt, this.pos[2] += this.vel[2] * dt, this.vel[1] = 0, { ground: true }) : World.moveBody(this.pos, this.vel, 0.28, 1.7, dt);
     if (r.hitWall && this.goal) { this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 2.5) { this.goal = null; this.stuckT = 0; } } else this.stuckT = 0;
     this.moving = ml > 0.1;
     if (this.moving) { this.walkPhase += dt * (this.run ? 11 : 6); this.stepT -= dt; if (this.stepT <= 0) { this.stepT = this.run ? 0.32 : 0.55; Audio.step(this.pos); } }
@@ -1330,6 +1409,10 @@ const TROPHIES = [
   { id: 'bigos', name: "Bear's Bigos", desc: "Get a second helping of Marek's bigos.", tier: 'bronze' },
   { id: 'headhunter', name: 'Headhunter', desc: 'Get 5 headshots in Border Watch.', tier: 'bronze' },
   { id: 'nade', name: 'Here, Catch', desc: 'Kill 3 enemies with one grenade.', tier: 'silver' },
+  { id: 'harbour', name: 'Harbour of Fire', desc: 'Complete Mission 2: Harbour of Fire.', tier: 'bronze' },
+  { id: 'heli', name: 'Not Today', desc: 'Shoot down the attack helicopter.', tier: 'silver' },
+  { id: 'gunner', name: 'Hot Barrel', desc: 'Kill 25 enemies with the mounted machine gun.', tier: 'bronze' },
+  { id: 'everyone', name: 'Nobody Left Behind', desc: 'Get every civilian from warehouse 3 onto the ferry.', tier: 'silver' },
   { id: 'gold', name: '10 Platinums', desc: 'Find all 10 hidden gold controllers.', tier: 'gold' },
   { id: 'veteran', name: 'Tony Never Dies', desc: 'Finish the campaign on Veteran.', tier: 'gold' },
   { id: 'patch', name: 'Wrong Uniform', desc: 'Find something that doesn’t belong in Tony’s locker.', tier: 'silver', hidden: true },
@@ -1402,10 +1485,17 @@ const UI = {
       // ammo
       const W8 = pl.W, A = pl.A, bx = W - 30 * s, by = Input.touch ? 130 * s : H - 40 * s;
       this.text(W8.name, bx, by - 34 * s, this.font(15), '#cfc8b0', 'right');
+      if (pl.mounted) {
+        const M = pl.mounted, w = 180 * s; g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(bx - w, by - 8 * s, w, 14 * s);
+        g.fillStyle = M.over ? '#ff3a1a' : M.heat > 0.7 ? '#ff9a3a' : '#f2d27a'; g.fillRect(bx - w, by - 8 * s, w * clamp(M.heat, 0, 1), 14 * s);
+        this.text(M.over ? 'OVERHEATED' : 'HEAT', bx - w - 10 * s, by, this.font(14), M.over ? '#ff3a1a' : '#cfc8b0', 'right');
+        if (Game.canDismount) this.text(Input.touch ? 'USE to get off' : '[E] get off', bx, by + 26 * s, this.font(12), '#8d887a', 'right');
+      } else {
       this.text(`${A.mag}`, bx - 70 * s, by, this.hfont(38), A.mag <= W8.mag * 0.25 ? '#ff5a3a' : '#f2eedf', 'right');
       this.text(`/ ${A.res}`, bx, by + 4 * s, this.hfont(22), '#b8b2a0', 'right');
       for (let i = 0; i < pl.grenades; i++) { g.fillStyle = '#9aa070'; g.beginPath(); g.arc(bx - 140 * s - i * 18 * s, by + 4 * s, 6 * s, 0, TAU); g.fill(); }
-      if (pl.reloading) this.text('RELOADING', W / 2, H / 2 + 60 * s, this.font(16), '#f2d27a', 'center');
+      }
+      if (pl.mounted) { } else if (pl.reloading) this.text('RELOADING', W / 2, H / 2 + 60 * s, this.font(16), '#f2d27a', 'center');
       else if (A.mag === 0 && A.res === 0) this.text('NO AMMO', W / 2, H / 2 + 60 * s, this.font(16), '#ff5a3a', 'center');
       else if (A.mag <= W8.mag * 0.25) this.text(Input.touch ? 'TAP RELOAD' : UI.usingPad ? 'PRESS X TO RELOAD' : 'PRESS R TO RELOAD', W / 2, H / 2 + 60 * s, this.font(15), '#f2eedf', 'center');
       // grenade warning
@@ -1695,7 +1785,7 @@ const Game = {
   // ---------- level flow ----------
   load(id, cp = 0) {
     this.gen++; this.waits = []; this.interactables = []; this.targets = []; this.marker = null; this.objExtra = ''; this.cutscene = false; this.cam = null;
-    this.alertAll = false; this.walkOnly = false; this.noGrenades = false; this.flags = {}; this.letterbox = 0;
+    this.alertAll = false; this.walkOnly = false; this.noGrenades = false; this.flags = {}; this.letterbox = 0; this.canDismount = false;
     UI.clearMessages(); UI.setObjective(''); UI.objFlash = 0; UI.prompt = null;
     const L = Levels[id]; this.level = L; this.levelId = id; this.cp = cp;
     World.reset(L.env()); L.build(); World.build();
@@ -1848,7 +1938,7 @@ const Menus = {
     items.push({ label: 'Mission Select', act: () => UI.openMenu(this.missionSelect()) });
     items.push({ label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.title()))) });
     items.push({ label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.title()))) });
-    return { titleBig: true, items, top: 0.24, dim: 0.35, footer: 'v0.1 • Act I in progress • PC: WASD, mouse, Shift run, C crouch, R reload, G grenade, Q swap, V knife, E use', draw: (g, s, W, H) => {
+    return { titleBig: true, items, top: 0.24, dim: 0.35, footer: 'v0.4 • Act I in progress • PC: WASD, mouse, Shift run, C crouch, R reload, G grenade, Q swap, V knife, E use', draw: (g, s, W, H) => {
       UI.text(`Gold controllers ${Game.goldCount()} / ${GOLD_TOTAL}`, W - 30 * s, H - 34 * s, UI.font(13), '#f0c540', 'right');
     } };
   },
@@ -1863,7 +1953,7 @@ const Menus = {
     return { title: 'MISSION SELECT', sub: 'Replay anything you have unlocked. Trophies still count.', back: () => UI.openMenu(this.title()), items: [
       { label: 'Act I — Szczecin Army Base (camp)', act: () => this.startCamp(false) },
       { label: '1. Border Watch', act: () => { UI.menu = null; Game.load('m1'); } },
-      { label: '2. Harbour of Fire  (next update)', disabled: true },
+      { label: p.mission >= 1 ? '2. Harbour of Fire' : '2. Harbour of Fire  (locked)', disabled: p.mission < 1, act: () => { UI.menu = null; Game.load('m2'); } },
       { label: '3. The City Falls  (next update)', disabled: true }
     ] };
   },
@@ -2146,8 +2236,8 @@ function addCampPeople(backdrop) {
   const A = (o) => { const s = new Soldier(Object.assign({ team: 'npc' }, o)); World.actors.push(s); return s; };
   const p = {};
   p.marek = A({ x: 26.5, z: -34, yaw: 0, look: LOOKS.marek(), armed: false, name: 'Marek', idle: (s, dt) => { s.aimPose = 0.6 + Math.sin(World.time * 3) * 0.1; } });
-  p.damian = A({ x: 31, z: -27.6, yaw: PI, look: LOOKS.damian(), armed: false, name: 'Damian', crouch: true });
-  p.kuba = A({ x: -26.5, z: -19.8, yaw: PI * 0.8, look: LOOKS.kuba(), armed: false, name: 'Kuba' });
+  p.damian = A({ x: 31, z: -27.6, yaw: PI, look: LOOKS.damian(), armed: false, name: 'Szymon', crouch: true });
+  p.kuba = A({ x: -26.5, z: -19.8, yaw: PI * 0.8, look: LOOKS.kuba(), armed: false, name: 'Bartek' });
   p.ola = A({ x: 31.2, z: 10.6, yaw: PI, look: LOOKS.ola(), name: 'Ola' });
   p.kapitan = A({ x: 0.5, z: -30.2, yaw: 0, look: LOOKS.kapitan(), armed: false, name: 'Kapitan' });
   A({ x: 2, z: 49, yaw: PI, look: LOOKS.soldier() });
@@ -2179,10 +2269,11 @@ Levels.camp1 = {
       Game.cam = null; Game.cutscene = false; pl.locked = false;
       UI.hint(Input.touch ? 'Left side of the screen to move, drag the right side to look.' : 'Mouse to look, WASD to move. Click the game to capture the mouse.', 6);
       await wait(2);
-      say('Kuba', 'WAS! You alive in there? Kapitan wants you in the command tent. Like, now-ish.', null, COL.kuba);
+      say('Bartek', 'WAS! You alive in there? Kapitan wants you in the command tent. Like, now-ish.', null, COL.kuba);
     } else await Game.fade(0, 1.2);
     // ---- objective ----
     if (!afterM1) Game.objective('Report to Kapitan Zieliński in the command tent', [0, 0, -27]);
+    else if (prog.mission === 1) Game.objective('Report to the Kapitan for your next mission', [0, 0, -27]);
     else Game.objective('Talk to Kapitan Zieliński', [0, 0, -27]);
     // ---- secrets: the MASA patch and the Saturn photo ----
     if (!Save.data.trophies.patch) {
@@ -2228,18 +2319,18 @@ Levels.camp1 = {
         [['Marek', "Grandmother's recipe. Don't tell the Kapitan the sausage is German.", COL.marek]]
       ][Math.min(i, 2)];
     }, { after: n => { if (n >= 2) Game.trophy('bigos'); } });
-    npcTalk(P.damian, 'Talk to Damian', [
-      [['Damian', "Radio's been weird all day. German military chatter. Loads of it. All coded.", COL.damian]],
-      [['Damian', "Kyiv's in its third month of siege. My cousin's still there. She says it's quiet some nights. Then it isn't.", COL.damian]],
-      [['Damian', 'Do you think they would actually invade? Like, actually actually?', COL.damian], ['Tony', 'Eat your soup, Damian.', COL.tony]]
+    npcTalk(P.damian, 'Talk to Szymon', [
+      [['Szymon', "Radio's been weird all day. German military chatter. Loads of it. All coded.", COL.damian]],
+      [['Szymon', "Kyiv's in its third month of siege. My cousin's still there. She says it's quiet some nights. Then it isn't.", COL.damian]],
+      [['Szymon', 'Do you think they would actually invade? Like, actually actually?', COL.damian], ['Tony', 'Eat your soup, Szymon.', COL.tony]]
     ]);
-    npcTalk(P.kuba, 'Talk to Kuba', afterM1 ? [
-      [['Kuba', "They just... drove in. Like it was a parade. Where was Warsaw? Where was anyone?", COL.kuba]],
-      [['Kuba', "If they come for Szczecin, I'm not running again, Tony. I swear.", COL.kuba]]
+    npcTalk(P.kuba, 'Talk to Bartek', afterM1 ? [
+      [['Bartek', "They just... drove in. Like it was a parade. Where was Warsaw? Where was anyone?", COL.kuba]],
+      [['Bartek', "If they come for Szczecin, I'm not running again, Tony. I swear.", COL.kuba]]
     ] : [
-      [['Kuba', "They say Müller's tanks are parked right on the border. Just sitting there. Engines warm.", COL.kuba]],
-      [['Kuba', "If it kicks off, I'm not dying in Szczecin. I'm dying somewhere nice. Sopot. On a beach.", COL.kuba]],
-      [['Kuba', "You ever think the government would just... leave us? If it came to it?", COL.kuba], ['Tony', 'No.', COL.tony], ['Kuba', 'Yeah. Me neither.', COL.kuba]]
+      [['Bartek', "They say Müller's tanks are parked right on the border. Just sitting there. Engines warm.", COL.kuba]],
+      [['Bartek', "If it kicks off, I'm not dying in Szczecin. I'm dying somewhere nice. Sopot. On a beach.", COL.kuba]],
+      [['Bartek', "You ever think the government would just... leave us? If it came to it?", COL.kuba], ['Tony', 'No.', COL.tony], ['Bartek', 'Yeah. Me neither.', COL.kuba]]
     ]);
     npcTalk(P.ola, 'Talk to Ola', [
       [['Ola', 'Range is open, Sergeant. Ten targets, twenty seconds. Use the table.', COL.ola]],
@@ -2271,11 +2362,21 @@ Levels.camp1 = {
     let talking = false;
     Game.addInteract({ pos: () => P.kapitan.headPos(), r: 4.6, wide: true, label: afterM1 ? 'Talk to the Kapitan' : 'Report to the Kapitan', use: async () => {
       if (talking) return; talking = true;
-      if (afterM1) {
-        await say('Kapitan', 'Was. You made it back. Good.', null, COL.kapitan);
-        await say('Kapitan', "Müller's columns will reach the harbour by morning. Get some sleep.", null, COL.kapitan);
-        await say('', 'Mission 2 — Harbour of Fire — is coming in the next update.', 4, '#f2c94c');
+      if (prog.mission >= 2) {
+        await say('Kapitan', 'The harbour is gone, Was. The old town is next.', null, COL.kapitan);
+        await say('', 'Mission 3 — The City Falls — is coming in the next update.', 4, '#f2c94c');
         talking = false; return;
+      }
+      if (afterM1) {
+        Game.marker = null; pl.locked = true;
+        await say('Kapitan', 'Was. You made it back. Good. Sit.', null, COL.kapitan);
+        await say('Kapitan', "Müller's columns are on the edge of the city. The last ferry to Ystad is loading at the port. Two thousand civilians.", null, COL.kapitan);
+        await say('Kapitan', 'Take your section to the harbour. Keep the road to that ferry open until it sails.', null, COL.kapitan);
+        await say('Tony', 'And after it sails?', null, COL.tony);
+        await say('Kapitan', 'Then we will see who is still standing.', null, COL.kapitan);
+        await Game.fade(1, 1);
+        Game.load('m2');
+        return;
       }
       Game.marker = null; pl.locked = true;
       await say('Kapitan', 'Was. Good. Sit.', null, COL.kapitan);
@@ -2461,7 +2562,7 @@ Levels.m1 = {
   async script(cp, g) {
     const pl = World.player, L = this;
     const ally = (name, x, z, look) => { const s = new Soldier({ team: 'ally', x, z, look, name, invuln: true, acc: 1 }); World.actors.push(s); return s; };
-    const marek = ally('Marek', 3, 39, LOOKS.marek()), kuba = ally('Kuba', -1.5, 40, LOOKS.kuba()), damian = ally('Damian', 1.5, 41.5, LOOKS.damian());
+    const marek = ally('Marek', 3, 39, LOOKS.marek()), kuba = ally('Bartek', -1.5, 40, LOOKS.kuba()), damian = ally('Szymon', 1.5, 41.5, LOOKS.damian());
     const squad = [marek, kuba, damian];
     let ola = null;
     const live = () => g === Game.gen;
@@ -2478,17 +2579,17 @@ Levels.m1 = {
       Game.objective('Patrol north to the Kamiński farm', [12, 0, -20]);
       UI.hint(Input.touch ? 'Move with the left stick, drag the right side to look.' : 'WASD to move, mouse to look.', 6);
       await until(() => pl.pos[2] < 28);
-      await say('Kuba', "Bet you a pack of smokes the radio's just broken.", null, COL.kuba);
-      await say('Damian', "It's not broken. I checked it. Twice.", null, COL.damian);
+      await say('Bartek', "Bet you a pack of smokes the radio's just broken.", null, COL.kuba);
+      await say('Szymon', "It's not broken. I checked it. Twice.", null, COL.damian);
       await say('Marek', 'Check it a third time.', null, COL.marek);
       await until(() => pl.pos[2] < 14);
       await say('Marek', "My grandfather walked this road in '45. Going the other way.", null, COL.marek);
-      await say('Kuba', "Which way's the other way?", null, COL.kuba);
+      await say('Bartek', "Which way's the other way?", null, COL.kuba);
       await say('Marek', 'Home.', 2, COL.marek);
       await until(() => pl.pos[2] < 2);
-      await say('Kuba', 'Hey, Tony. What did you do before the army?', null, COL.kuba);
+      await say('Bartek', 'Hey, Tony. What did you do before the army?', null, COL.kuba);
       await say('Tony', 'Stuff.', 1.6, COL.tony);
-      await say('Kuba', 'Stuff.', 1.6, COL.kuba);
+      await say('Bartek', 'Stuff.', 1.6, COL.kuba);
       await say('Tony', 'Classified stuff.', 2.2, COL.tony);
       await until(() => near([12, 0, -20], 12));
       await say('Marek', "Kamiński farm. Old man always waves from the window. Lights are off.", null, COL.marek);
@@ -2513,9 +2614,9 @@ Levels.m1 = {
       await until(() => near(M1.checkpoint, 10));
       Game.marker = null;
       await say('Marek', 'Where is everyone?', null, COL.marek);
-      await say('Kuba', "Barrier's up. Lights on. Coffee's still warm.", null, COL.kuba);
+      await say('Bartek', "Barrier's up. Lights on. Coffee's still warm.", null, COL.kuba);
       Game.addInteract({ pos: [5.85, 0.95, M1.checkpoint[2] - 1.9], r: 2.2, wide: true, label: 'Read the logbook', use: async it => { it.enabled = false; await say('Logbook', '22:40 — lights on the German side. Lots of them. Calling it in. No answer.', 4, '#e8e2cc'); } });
-      await say('Damian', "Radio's dead. Not broken. Jammed. Someone is jamming us.", null, COL.damian);
+      await say('Szymon', "Radio's dead. Not broken. Jammed. Someone is jamming us.", null, COL.damian);
       await say('Marek', "Was. Get up that tower. Wiśniewska's up there. Tell me what she sees.", null, COL.marek);
       Game.checkpoint(1);
     }
@@ -2582,7 +2683,7 @@ Levels.m1 = {
       spawnWave([[-2, -150, -1.5, -112, 0], [2, -152, 1, -106.5, 0.3], [-1, -156, -8, -115.5, 0.8], [1.5, -158, 6, -115.5, 1.2], [0, -162, -4.5, -112, 1.8], [-2.5, -165, 9.5, -115.5, 2.6], [1, -168, 4, -113, 3.4]]);
       await wait(4);
       await until(() => { updateCount(); return aliveIn(enemies) === 0; });
-      say('Kuba', 'Is that it? Is that all of them?', null, COL.kuba);
+      say('Bartek', 'Is that it? Is that all of them?', null, COL.kuba);
       await wait(2.5);
       await say('Ola', 'No. More coming. Trucks on the bridge.', null, COL.ola);
       UI.hint(Input.touch ? 'Tap GREN to throw a grenade.' : 'Press G to throw a grenade. Q swaps to your pistol.', 6);
@@ -2591,22 +2692,22 @@ Levels.m1 = {
         [-25, -116, -16, -104, 4], [25, -116, 16, -104, 4.5], [-30, -112, -18, -102, 7], [30, -112, 18, -102, 7.5]]);
       await wait(5);
       await until(() => { updateCount(); return aliveIn(enemies) <= 1; });
-      // the radio: hold for a minute while Damian calls it in
-      await say('Damian', "Marek! I've found a frequency they're not jamming! I need one minute!", null, COL.damian);
-      await say('Marek', 'You heard him! Nobody gets near Damian!', null, COL.marek);
-      Game.objective('Protect Damian while he radios Szczecin');
+      // the radio: hold for a minute while Szymon calls it in
+      await say('Szymon', "Marek! I've found a frequency they're not jamming! I need one minute!", null, COL.damian);
+      await say('Marek', 'You heard him! Nobody gets near Szymon!', null, COL.marek);
+      Game.objective('Protect Szymon while he radios Szczecin');
       let t = 60, trickle = 0, flanked = false;
       while (t > 0 && live()) {
         await wait(0.25); t -= 0.25; trickle -= 0.25;
         Game.objExtra = `Radio: ${Math.ceil(t)}s   Enemies: ${aliveIn(enemies)}`;
         if (trickle <= 0 && aliveIn(enemies) < 7) { trickle = rand(2.5, 4); const x = rand(-3, 3); enemies.push(enemy(x, -150 - rand(0, 10), rand(-10, 10), rand(-116, -107))); }
-        if (!flanked && t < 32) { flanked = true; say('Kuba', 'Right side! In the trees!', 2, COL.kuba); for (const [x, z, gx, gz] of [[32, -96, 15, -97], [34, -100, 16, -101], [30, -92, 14, -93]]) enemies.push(enemy(x, z, gx, gz)); }
-        if (t === 40) say('Damian', 'Szczecin, Szczecin, this is Gryf, come in...', 3, COL.damian);
-        if (t === 20) say('Damian', 'Come on, come on, come ON...', 2.5, COL.damian);
+        if (!flanked && t < 32) { flanked = true; say('Bartek', 'Right side! In the trees!', 2, COL.kuba); for (const [x, z, gx, gz] of [[32, -96, 15, -97], [34, -100, 16, -101], [30, -92, 14, -93]]) enemies.push(enemy(x, z, gx, gz)); }
+        if (t === 40) say('Szymon', 'Szczecin, Szczecin, this is Gryf, come in...', 3, COL.damian);
+        if (t === 20) say('Szymon', 'Come on, come on, come ON...', 2.5, COL.damian);
       }
-      await say('Damian', 'Szczecin, this is Gryf! Kołbaskowo is under attack! The Germans are across the border! Repeat, across the border!', 5, COL.damian);
+      await say('Szymon', 'Szczecin, this is Gryf! Kołbaskowo is under attack! The Germans are across the border! Repeat, across the border!', 5, COL.damian);
       await say('Radio', '(...Gryf, this is Szczecin. Say again? Say again, Gryf?)', 3.5, COL.radio);
-      await say('Damian', "THEY'RE HERE! THEY'RE ALREADY HERE!", 2.5, COL.damian);
+      await say('Szymon', "THEY'RE HERE! THEY'RE ALREADY HERE!", 2.5, COL.damian);
       // wave 3: the gas-mask squad
       Game.objective('Hold the checkpoint');
       spawnWave([[-2, -150, -2, -112, 0, { mask: 1 }], [2, -151, 2, -108, 0.3], [0, -155, -9, -115.5, 0.6], [-2, -158, 9, -115.5, 1], [2, -161, -5, -112, 1.5], [0, -164, 5, -112, 2], [-1, -168, 0, -114, 2.6], [1, -172, -1, -110, 3.2]]);
@@ -2616,7 +2717,7 @@ Levels.m1 = {
       const tank = new Tank(0, -175); World.dyn.push(tank); Game.targets.push(tank);
       await wait(1.5);
       Audio.noise(3, 90, 1, 0.5, 'lowpass');
-      await say('Damian', 'What is that noise?', 2, COL.damian);
+      await say('Szymon', 'What is that noise?', 2, COL.damian);
       await until(() => tank.p[2] > -150);
       await say('Marek', "TANK! We've got nothing that can stop that!", 2.6, COL.marek);
       await say('Marek', 'Fall back! Back to the truck! MOVE! MOVE!', 2.2, COL.marek);
@@ -2636,7 +2737,7 @@ Levels.m1 = {
       const cpE = [];
       for (const [x, z] of [[-7, -62], [-6, -58.5], [7, -66], [9, -65], [4, -56], [-3, -54], [12, -58], [-10, -52]]) cpE.push(enemy(x, z, null, null, { hold: true, crouch: Math.random() < 0.5, noArrive: true, yaw: 0 }));
       await until(() => pl.pos[2] > -84 || aliveIn(cpE) < 8);
-      await say('Kuba', "They're at the checkpoint! They went round us through the trees!", 2.6, COL.kuba);
+      await say('Bartek', "They're at the checkpoint! They went round us through the trees!", 2.6, COL.kuba);
       Game.objective('Fight through the checkpoint', M1.checkpoint);
       await until(() => { Game.objExtra = `Enemies: ${aliveIn(cpE)}`; return aliveIn(cpE) === 0; });
       Game.objExtra = '';
@@ -2647,7 +2748,7 @@ Levels.m1 = {
         for (const [x, z, gx, gz] of [[-28, -14, -10, -18], [-30, -20, -12, -24], [-26, -8, -8, -10], [28, 0, 10, -4], [30, 4, 12, 6]]) { const e = enemy(x, z, gx, gz); e.onArrive = s => { s.holdPos = true; }; }
       });
       World.trigger(-60, 12, 60, 18, () => {
-        say('Kuba', 'More of them! By the trees!', 2, COL.kuba);
+        say('Bartek', 'More of them! By the trees!', 2, COL.kuba);
         for (const [x, z, gx, gz] of [[-24, 34, -9, 30], [24, 30, 9, 26], [-26, 40, -10, 38]]) { const e = enemy(x, z, gx, gz); e.onArrive = s => { s.holdPos = true; }; }
       });
       World.trigger(-60, -8, 60, 0, () => say('Marek', 'Keep moving! Do not stop!', 2, COL.marek));
@@ -2666,10 +2767,10 @@ Levels.m1 = {
       const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.4 + Math.sin(this.t * 11) * 0.02; } };
       World.dyn.push(ride);
       (async () => { for (let i = 0; i < 10 && live(); i++) { await wait(rand(0.8, 1.6)); World.explode([rand(-25, 25), 0, cam.p[2] - rand(30, 70)], 6, 0, null, 1.2); } })();
-      await say('Kuba', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);
+      await say('Bartek', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);
       await wait(1);
       await say('Ola', "I'm out. I'm out. I'm in the trees behind you. Go. GO.", 3, COL.ola);
-      await say('Damian', 'They heard us. Szczecin heard us. Right?', 2.6, COL.damian);
+      await say('Szymon', 'They heard us. Szczecin heard us. Right?', 2.6, COL.damian);
       await say('Marek', 'Szczecin. Everyone back to Szczecin.', 2.6, COL.marek);
       await say('Tony', '(It was the last quiet night Poland had.)', 3.5, COL.tony);
       await Game.fade(1, 0.8);
@@ -2678,6 +2779,367 @@ Levels.m1 = {
       Save.data.progress.mission = Math.max(Save.data.progress.mission, 1); Save.data.progress.cp = null; Save.write();
       Game.cutscene = false; Game.cam = null;
       await Game.missionComplete('Border Watch • Kołbaskowo border crossing');
+      Game.load('camp1', 1);
+    }
+  }
+};
+
+// ================= MISSION 2: HARBOUR OF FIRE =================
+// Dawn at the Port of Szczecin. North (-Z) is the water. The ferry is moored along the quay (z -30),
+// the terminal and the machine-gun nest face the plaza to the south, the container yard is east,
+// the warehouses west, the fuel depot far east. The road from the city comes in from the south.
+const M2 = { gate: [0, 0, 84], terminal: [-8, 0, -14], mg: [-4, 0, -8.5], armoury: [14, 0, -18], armDoor: [11.6, 1, -14.4], wh3: [-46, 0, 6], ferryGang: [-10, 0, -28.5], escape: [-80, 0, 12], quay: -30 };
+
+LOOKS.civilian = () => {
+  const coats = [[0.55, 0.2, 0.18], [0.2, 0.3, 0.55], [0.35, 0.35, 0.38], [0.55, 0.45, 0.3], [0.3, 0.45, 0.3], [0.6, 0.55, 0.5]];
+  const hairs = [[0.15, 0.1, 0.07], [0.45, 0.3, 0.15], [0.8, 0.7, 0.45], [0.5, 0.5, 0.5], [0.1, 0.1, 0.1]];
+  return { face: TILE.face, uniform: TILE.cloth, ucol: pick(coats), hair: pick(hairs), helmet: false, vest: false, gun: false, skinCol: pick([[0.95, 0.85, 0.8], [0.85, 0.7, 0.6], [1, 0.9, 0.85]]) };
+};
+
+function buildM2() {
+  const W = World, Q = M2.quay;
+  // water and the quay
+  W.box(-200, -4, -200, 200, -2.4, Q, TILE.mud, { scale: 4 });
+  W.deco(-200, -1.2, -200, 200, -1.15, Q, TILE.water, { scale: 4, faces: { py: 1 }, col: [0.75, 0.7, 0.65] });
+  W.ground(-120, Q, 120, 130, TILE.concrete, 0, 4, [0.85, 0.83, 0.8]);
+  W.box(-120, -2.4, Q - 0.6, 120, 0, Q, TILE.concrete, { scale: 2, col: [0.6, 0.6, 0.6] });
+  W.wall(-120, 0, Q - 0.2, -11.5, 4, Q + 0.3); W.wall(-8.5, 0, Q - 0.2, 120, 4, Q + 0.3); W.wall(-11.5, 0, Q - 1, -8.5, 4, Q - 0.6);
+  for (let x = -110; x <= 110; x += 9) B.drum(x, Q + 0.6, TILE.black);
+  World.mb.slope([-11.4, 0.3, Q + 0.1], [-8.6, 0.3, Q + 0.1], [-8.6, 4.3, Q - 1.4], [-11.4, 4.3, Q - 1.4], TILE.metal, [0.7, 0.7, 0.7], 1, 2); // gangway
+  W.deco(-120, 0.04, Q + 0.2, 120, 0.06, Q + 0.6, TILE.plain, { col: [0.85, 0.7, 0.15], faces: { py: 1 } }); // yellow edge line
+  // roads
+  W.deco(-4, 0.05, 20, 4, 0.07, 130, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  W.deco(-110, 0.05, 14, 110, 0.07, 22, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  // perimeter: a fence with the gate on the city side
+  B.fence(-110, 60, -6, 60); B.fence(6, 60, 110, 60); B.fence(-110, Q, -110, 60); B.fence(110, Q, 110, 60);
+  W.wall(-111, 0, 60, 111, 20, 61); W.wall(-6, 0, 100, 6, 20, 101);
+  W.wall(-111, 0, Q, -110, 20, 130); W.wall(110, 0, Q, 111, 20, 130);
+  B.lamp(-6, 6, 58, [1.2, 0.95, 0.7], 14); B.lamp(6, 6, 58, [1.2, 0.95, 0.7], 14);
+  W.box(7, 0, 62, 11, 2.6, 66, TILE.plaster); W.deco(6.8, 2.6, 61.8, 11.2, 2.8, 66.2, TILE.roof);
+  // ---- the terminal (glass-fronted, flat roof) with the machine-gun nest in front ----
+  B.building(-24, -26, -6, -12, 4.2, TILE.plaster, { doors: [{ side: 's', a: -17, b: -14 }], windows: [{ side: 's', a: -23, b: -18, y0: 0.9, y1: 3.4 }, { side: 's', a: -13, b: -7, y0: 0.9, y1: 3.4 }, { side: 'e', a: -24, b: -14, y0: 1, y1: 3.2 }], floor: TILE.tile, ceil: TILE.plaster });
+  W.deco(-24.2, 4.2, -12.3, -5.8, 5, -12.1, TILE.sign, { col: [0.9, 0.9, 1] });
+  for (let i = 0; i < 4; i++) W.box(-22 + i * 3.5, 0, -24, -20 + i * 3.5, 0.5, -22.6, TILE.wood, { scale: 1 });
+  B.ceilingLight(-15, 4.2, -19, [1, 0.95, 0.85], 9);
+  // the nest: sandbags in a horseshoe, open to the north
+  const mg = M2.mg;
+  B.sandbags(mg[0] - 2.2, mg[2] + 0.8, mg[0] + 2.2, mg[2] + 1.6, 1.05); B.sandbags(mg[0] - 2.2, mg[2] - 1.2, mg[0] - 1.4, mg[2] + 1.6, 1.05); B.sandbags(mg[0] + 1.4, mg[2] - 1.2, mg[0] + 2.2, mg[2] + 1.6, 1.05);
+  // ---- container yard (east) ----
+  const r = B.rng(77), cols = [[0.75, 0.25, 0.2], [0.25, 0.4, 0.7], [0.3, 0.55, 0.35], [0.85, 0.55, 0.2], [0.6, 0.6, 0.62], [0.55, 0.2, 0.45]];
+  const container = (x, z, rot, y = 0, col) => { const c = col || pick(cols); if (rot) W.box(x - 3, y, z - 1.2, x + 3, y + 2.6, z + 1.2, TILE.corrugated, { col: c, scale: 2.6 }); else W.box(x - 1.2, y, z - 3, x + 1.2, y + 2.6, z + 3, TILE.corrugated, { col: c, scale: 2.6 }); };
+  for (let row = 0; row < 4; row++) for (let i = 0; i < 6; i++) {
+    const x = 16 + i * 8 + (row % 2) * 2, z = 30 - row * 9; if (r() < 0.2) continue;
+    container(x, z, false); if (r() < 0.45) container(x, z, false, 2.6);
+  }
+  container(14, M2.armoury[2] + 1.5, true, 0, [0.2, 0.35, 0.75]); // the armoury container (blue)
+  W.deco(11, 0.4, M2.armoury[2] + 2.7, 12.2, 2.2, M2.armoury[2] + 2.72, TILE.black); // open door, facing the plaza
+  W.deco(12.2, 0.4, M2.armoury[2] + 2.7, 12.25, 2.2, M2.armoury[2] + 3.9, TILE.corrugated, { col: [0.2, 0.35, 0.75] });
+  W.deco(14.8, 1.4, M2.armoury[2] + 2.71, 16.6, 2.0, M2.armoury[2] + 2.73, TILE.sign, { unit: true });
+  B.crate(9.5, M2.armoury[2] + 4, 0.9);
+  // ---- warehouses (west); warehouse 3 has an open door facing the plaza ----
+  B.building(-70, -20, -50, 0, 7, TILE.corrugated, { doors: [{ side: 'e', a: -14, b: -9 }], scale: 3, roofTile: TILE.corrugated });
+  B.building(-70, 2, -50, 26, 7, TILE.corrugated, { doors: [{ side: 'e', a: 4, b: 9 }], windows: [{ side: 'e', a: 14, b: 20, y0: 4, y1: 6 }], scale: 3, roofTile: TILE.corrugated, floor: TILE.concrete });
+  W.deco(-49.8, 5, 4, -49.7, 6.6, 9, TILE.stencil, { unit: true, col: [1, 1, 1] }); // "3"
+  for (const [x, z] of [[-66, 6], [-66, 10], [-62, 22], [-56, 20], [-60, 14], [-66, 18]]) { B.crate(x, z, 1.4); if (r() < 0.6) B.crate(x, z, 1.2, 1.4); }
+  for (const [x, z] of [[-58, 8], [-54, 14]]) W.box(x - 2.4, 0, z - 0.6, x + 2.4, 1.4, z + 0.6, TILE.wood, { scale: 1.2 });
+  B.ceilingLight(-60, 7, 10, [0.9, 0.8, 0.6], 12); B.ceilingLight(-60, 7, 20, [0.9, 0.8, 0.6], 12);
+  W.box(-100, 0, -24, -80, 6, 0, TILE.brick, { scale: 3 }); W.deco(-100.4, 6, -24.4, -79.6, 6.3, 0.4, TILE.roof);
+  // ---- cranes on the quay ----
+  for (const x of [-34, 30, 64]) {
+    for (const [dx, dz] of [[-3, -2], [3, -2], [-3, 6], [3, 6]]) W.box(x + dx - 0.4, 0, Q + 3 + dz - 0.4, x + dx + 0.4, 16, Q + 3 + dz + 0.4, TILE.metal, { col: [0.85, 0.6, 0.2], scale: 2 });
+    W.deco(x - 3.6, 16, Q - 14, x + 3.6, 18, Q + 10, TILE.metal, { col: [0.85, 0.6, 0.2] });
+    W.deco(x - 2.2, 18, Q + 2, x + 2.2, 21, Q + 7, TILE.corrugated, { col: [0.85, 0.65, 0.25] });
+  }
+  // ---- fuel depot (far east) ----
+  for (const [x, z] of [[82, -10], [96, -10], [82, 8], [96, 8]]) {
+    World.mb.latheAt([[-0.5, 0.5], [0.5, 0.5], [0.56, 0.38], [0.6, 0]], 12, x, 5, z, 11, 10, 11, TILE.metal, [0.85, 0.85, 0.82]);
+    W.wall(x - 5, 0, z - 5, x + 5, 10, z + 5, false);
+  }
+  W.deco(76, 0.04, -18, 104, 0.06, 16, TILE.concrete, { faces: { py: 1 }, col: [0.6, 0.6, 0.55] });
+  // ---- plaza clutter for cover ----
+  for (const [x, z] of [[-2, 10], [8, 4], [-12, 6], [3, 26], [-8, 34], [12, 40], [-16, 22]]) { if (r() < 0.5) B.crate(x, z, 1.2); else W.box(x - 1.6, 0, z - 0.5, x + 1.6, 0.95, z + 0.5, TILE.concrete); }
+  for (const [x, z, f] of [[-20, 40, false], [20, 48, true]]) B.truck(x, z, f, false);
+  W.box(4, 0, 30, 8.4, 1.6, 32, TILE.rust); W.deco(4.3, 1.6, 30.3, 8.1, 2.1, 31.7, TILE.black); // burnt car
+  for (const x of [-8, 8]) B.lamp(x, 7, 0, [1.1, 0.95, 0.75], 16);
+  B.lamp(-30, 7, 10, [1.1, 0.95, 0.75], 14); B.lamp(30, 7, 10, [1.1, 0.95, 0.75], 14);
+  // fires and smoke columns over the city
+  for (const [x, z] of [[-60, 120], [40, 140], [90, 110], [-20, 160]]) { World.env.lights.push({ p: [x, 4, z], c: [2, 0.9, 0.3], r: 30 }); }
+}
+
+// the passenger ferry, a moving object so it can leave at the end
+class Ferry {
+  constructor() { this.x = -12; this.z = M2.quay - 9; this.leaving = false; this.v = 0; }
+  update(dt) { if (this.leaving) { this.v = Math.min(this.v + dt * 0.25, 1.6); this.z -= this.v * dt; this.x -= this.v * dt * 0.3; } }
+  draw() {
+    const b = M4.T(this.x, 0, this.z);
+    const P = (x, y, z, sx, sy, sz, tile, col = [1, 1, 1], uv = [1, 1]) => GL.box(M4.chain(b, M4.T(x, y, z), M4.S(sx, sy, sz)), tile, col, uv);
+    P(0, 1.2, 0, 64, 5, 16, TILE.metal, [0.25, 0.3, 0.45], [12, 2]); P(0, 3.9, 0, 64.2, 0.6, 16.2, TILE.plain, [0.85, 0.85, 0.85], [12, 1]);
+    P(-30, 1.8, 0, 6, 4.4, 12, TILE.metal, [0.25, 0.3, 0.45]);
+    P(-4, 6.5, 0, 40, 4.5, 13, TILE.plaster, [0.95, 0.95, 0.92], [8, 1]); P(-4, 6.8, -6.51, 38, 1.4, 0.02, TILE.window, [1, 1, 1], [16, 1]);
+    P(-6, 10.2, 0, 26, 3, 11, TILE.plaster, [0.95, 0.95, 0.92], [5, 1]); P(-6, 10.4, -5.51, 24, 1.1, 0.02, TILE.window, [1, 1, 1], [10, 1]);
+    P(6, 13.5, 0, 4, 5, 4, TILE.metal, [0.75, 0.15, 0.12]); P(6, 16.2, 0, 4.2, 0.6, 4.2, TILE.black);
+    P(-18, 12.5, 0, 8, 1.6, 9, TILE.window, [1, 1, 1], [3, 1]);
+    for (let i = 0; i < 5; i++) P(-24 + i * 9, 9.2, 6.6, 3, 1.4, 1.2, TILE.plain, [0.95, 0.5, 0.1]); // lifeboats
+  }
+}
+
+// Müller's attack helicopter: circles the harbour, strafes Tony, fires rockets. Two RPG hits bring it down.
+class Heli {
+  constructor() { this.p = [120, 30, -60]; this.yaw = 0; this.ang = 0; this.hits = 0; this.state = 'arrive'; this.t = 0; this.rot = 0; this.fireT = 3; this.vel = [0, 0, 0]; this.dead = false; this.light = World.addLight(this.p, [0.6, 0.15, 0.1], 10); this.noiseT = 0; this.runT = 6; }
+  center() { return this.p; }
+  rocketHit(o, n, L, owner) { if (this.state === 'crash' || this.state === 'gone' || owner !== World.player) return null; const t = World.rayBox(o, n, [this.p[0] - 3.2, this.p[1] - 1.8, this.p[2] - 3.2], [this.p[0] + 3.2, this.p[1] + 1.6, this.p[2] + 3.2], L); if (t < 0) return null; this.hit(); return t; }
+  hit() {
+    this.hits++; World.smoke(this.p, 6, 1.5, 3); Audio.boom(this.p, 0.8);
+    if (this.hits >= 2) { this.state = 'crash'; this.t = 0; Game.trophy('heli'); }
+    else { this.state = 'circle'; this.runT = 4; }
+  }
+  update(dt) {
+    this.t += dt; this.rot += dt * 30; this.noiseT -= dt;
+    if (this.noiseT <= 0) { this.noiseT = 0.11; Audio.noise(0.12, 160, 1.2, this.state === 'gone' ? 0 : 0.28, 'lowpass', this.p); }
+    const pl = World.player; const want = pl ? pl.pos : [0, 0, 0];
+    let target = null, speed = 16;
+    if (this.state === 'arrive') { target = [20, 22, 10]; if (dist3(this.p, target) < 6) { this.state = 'circle'; this.t = 0; } }
+    else if (this.state === 'circle') {
+      this.ang += dt * 0.35; target = [Math.cos(this.ang) * 45 - 5, 22 + Math.sin(this.t) * 2, Math.sin(this.ang) * 35 + 10];
+      this.runT -= dt; if (this.runT <= 0) { this.state = 'run'; this.t = 0; this.runFrom = this.p.slice(); }
+    } else if (this.state === 'run') {
+      // a strafing run straight over Tony
+      target = [want[0], 15, want[2]]; speed = 20;
+      this.fireT -= dt;
+      if (this.fireT <= 0 && pl && World.canSee(this.p, pl.eye())) {
+        this.fireT = 0.09; const tp = pl.eye(); const miss = Math.random() > 0.12 * DIFF[SET().difficulty].enemyAcc;
+        const end = miss ? [tp[0] + rand(-4, 4), 0.05, tp[2] + rand(-4, 4)] : tp;
+        World.tracer([this.p[0], this.p[1] - 1.5, this.p[2]], end, [1, 0.6, 0.3]); Audio.shot('enemy', this.p);
+        if (!miss) pl.damage(rand(9, 14), this.p); else World.dust(end, 2, [0.5, 0.48, 0.44], 2, 0.2, 0.5);
+      }
+      if (this.t > 2.4 && this.t < 2.6 && !this.fired) {
+        this.fired = true;
+        for (const dx of [-3, 3]) { const d = [want[0] + dx - this.p[0], want[1] - this.p[1], want[2] - this.p[2]], L = Math.hypot(...d); World.rockets.push(new Rocket([this.p[0], this.p[1] - 1.5, this.p[2]], d.map(x => x / L), this, 40, 70, 6)); }
+      }
+      if (dist2(this.p[0], this.p[2], want[0], want[2]) < 8 || this.t > 7) { this.state = 'circle'; this.runT = rand(5, 8); this.fired = false; }
+    } else if (this.state === 'crash') {
+      this.vel[1] -= 6 * dt; this.p[1] += this.vel[1] * dt; this.yaw += dt * 6; this.p[0] -= dt * 6; this.p[2] -= dt * 8;
+      if (Math.random() < 0.6) World.smoke(this.p, 1, 1.2, 3);
+      if (Math.random() < 0.3) World.spark(this.p, 3, [1, 0.6, 0.2], 4, 0.1, 0.4);
+      if (this.p[1] < 1) { this.state = 'gone'; World.explode([this.p[0], 0.5, this.p[2]], 10, 0, null, 2.2); World.smoke(this.p, 12, 3, 8); World.flash = [1, 0.7, 0.4, 0.4]; this.light.r = 0; }
+      return;
+    } else return;
+    const d = [target[0] - this.p[0], target[1] - this.p[1], target[2] - this.p[2]], L = Math.hypot(...d);
+    if (L > 0.1) { for (let i = 0; i < 3; i++) this.vel[i] += (d[i] / L * speed - this.vel[i]) * clamp(dt * 1.2, 0, 1); }
+    for (let i = 0; i < 3; i++) this.p[i] += this.vel[i] * dt;
+    this.yaw += angDiff(this.yaw, Math.atan2(-this.vel[0], -this.vel[2])) * clamp(dt * 2, 0, 1);
+    this.light.p = this.p.slice();
+  }
+  draw() {
+    if (this.state === 'gone') return;
+    const tilt = this.state === 'crash' ? 0.6 : -clamp(Math.hypot(this.vel[0], this.vel[2]) / 40, 0, 0.3);
+    const b = M4.chain(M4.T(this.p[0], this.p[1], this.p[2]), M4.RY(this.yaw), M4.RX(tilt));
+    const G = GL.meshes, P = (mesh, x, y, z, sx, sy, sz, tile, col = [0.7, 0.72, 0.75], rx = 0) => GL.drawMesh(mesh, M4.chain(b, M4.T(x, y, z), M4.RX(rx), M4.S(sx, sy, sz)), tile, col);
+    P(G.torso, 0, 0, -0.5, 2.2, 2.4, 6, TILE.greycamo, [0.7, 0.72, 0.75], PI / 2);
+    P(G.head, 0, 0.35, -3.2, 1.3, 1.5, 1.6, TILE.window, [0.6, 0.7, 0.8], -PI / 2);
+    P(G.limb, 0, 0.3, 4.6, 0.6, 6, 0.7, TILE.greycamo, [0.7, 0.72, 0.75], PI / 2);
+    P(G.rbox, 0, 1.2, 7.5, 0.2, 1.8, 1.4, TILE.greycamo);
+    P(G.rbox, 0, -1.3, 0, 4.6, 0.25, 0.8, TILE.greycamo); // stub wings with rocket pods
+    for (const sx of [-2.2, 2.2]) P(G.limb, sx, -1.6, -0.2, 0.5, 1.8, 0.5, TILE.black, [0.5, 0.5, 0.5], PI / 2);
+    P(G.rbox, 0, 1.45, 0, 0.5, 0.5, 0.5, TILE.black);
+    for (let i = 0; i < 4; i++) GL.box(M4.chain(b, M4.T(0, 1.75, 0), M4.RY(this.rot + i * PI / 2), M4.T(0, 0, -4.5), M4.S(0.4, 0.06, 9)), TILE.black, [0.3, 0.3, 0.3]);
+    GL.box(M4.chain(b, M4.T(0.25, 1.2, 7.6), M4.RX(this.rot * 1.5), M4.S(0.05, 2.4, 0.3)), TILE.black);
+    GL.box(M4.chain(b, M4.T(0, -1.3, -2), M4.S(0.25)), TILE.glow, [1, 0.15, 0.1], [1, 1], Math.sin(World.time * 8) > 0 ? 1 : 0.2);
+  }
+}
+
+Levels.m2 = {
+  name: 'Mission 2 — Harbour of Fire', ambience: 'day',
+  env: () => ({ sun: [0.7, -0.35, -0.6], sunCol: [0.95, 0.6, 0.38], amb: [0.42, 0.36, 0.36], fog: [0.5, 0.36, 0.3], fogD: 0.014, sky: [0.58, 0.4, 0.32], lights: [] }),
+  build() { buildM2(); },
+  spawn(cp) { return [[0, 0, 80, 0], [-6, 0, -4, PI], [-4, 0, -3, PI], [-24, 0, 12, PI / 2]][cp] || [0, 0, 80, 0]; },
+  loadout(pl) { const w = Save.data.progress.loadout || 'beryl'; if (w !== 'beryl') pl.setLoadout(w); pl.grenades = 3; pl.ammo[pl.loadout[0]].res += 60; },
+  onKill(a, head) {
+    const pl = World.player; if (pl.mounted) { this.mgKills = (this.mgKills || 0) + 1; if (this.mgKills >= 25) Game.trophy('gunner'); }
+    const now = World.time; this.nadeKills = (this.nadeKills || []).filter(t => now - t < 0.2);
+    if (!head && World.lastBoom != null && now - World.lastBoom < 0.2) { this.nadeKills.push(now); if (this.nadeKills.length >= 3) Game.trophy('nade'); }
+  },
+  update(dt) { },
+  async script(cp, g) {
+    const pl = World.player, L = this; L.mgKills = 0;
+    const live = () => g === Game.gen;
+    const ally = (name, x, z, look, o = {}) => { const s = new Soldier(Object.assign({ team: 'ally', x, z, look, name, invuln: true, acc: 1 }, o)); World.actors.push(s); return s; };
+    const marek = ally('Marek', 2.5, 82, LOOKS.marek()), bartek = ally('Bartek', -2, 83, LOOKS.kuba()), szymon = ally('Szymon', 1, 85, LOOKS.damian());
+    const squad = [marek, bartek, szymon];
+    const enemy = (x, z, gx, gz, o = {}) => { const e = new Soldier(Object.assign({ team: 'enemy', x, z, yaw: 0, goal: gx == null ? null : [gx, 0, gz], alert: true, acc: 0.9 }, o)); if (!o.noArrive) e.onArrive = s => { s.holdPos = Math.random() < 0.65; s.crouch = Math.random() < 0.5; }; World.actors.push(e); return e; };
+    const aliveIn = list => list.filter(e => !e.dead).length;
+    const ferry = new Ferry(); World.dyn.push(ferry);
+    // civilians walk to the gangway and board
+    const civs = [];
+    const civilian = (x, z, route, o = {}) => {
+      const c = new Soldier(Object.assign({ team: 'npc', x, z, look: LOOKS.civilian(), armed: false, name: 'civilian' }, o)); c.run = true; c.noclip = true; c.speed = rand(0.75, 0.95);
+      const next = () => { if (!route.length) { c.dead = true; c.boarded = true; const i = World.actors.indexOf(c); if (i >= 0) World.actors.splice(i, 1); return; } c.goal = route.shift(); c.run = true; c.onArrive = next; };
+      next(); World.actors.push(c); civs.push(c); return c;
+    };
+    const toFerry = (x) => [[x, 0, 12], [-10, 0, -4], [-10, 0, -27], [-10, 0, -29.5]];
+    let civFlow = true;
+    (async () => { while (live()) { await wait(rand(1.6, 3)); if (!civFlow) continue; const sx = rand(-60, 30); civilian(sx, rand(14, 22), [[-10, 0, rand(8, 14)], [-10, 0, -4], [-10, 0, -27], [-10, 0, -29.5]]); } })();
+    Game.placeGold('m2', -68.5, 0.15, 24.8);
+    // ---------------- 0: through the plaza to the terminal ----------------
+    if (cp <= 0) {
+      for (const s of squad) s.follow = pl;
+      await Game.fade(0, 0.8);
+      await say('Marek', 'Port of Szczecin. The last ferry out is loading civilians. Bound for Ystad.', null, COL.marek);
+      await say('Kapitan', 'Gryf, this is Zieliński. Müller dropped paratroopers into the container yard an hour ago. Clear the road to the terminal.', null, COL.kapitan);
+      Game.objective('Get to the ferry terminal', M2.terminal);
+      const paras = [];
+      for (const [x, z, gx, gz] of [[18, 36, 10, 40], [24, 28, 14, 30], [30, 22, 8, 24], [-14, 44, -10, 34], [12, 12, 3, 26], [20, 6, 8, 4], [-20, 30, -16, 22], [26, 14, -2, 10]]) paras.push(enemy(x, z, gx, gz, { alert: false }));
+      await until(() => pl.pos[2] < 56);
+      say('Bartek', 'Movement in the containers! Paratroopers!', 2.4, COL.kuba);
+      Game.alertAll = true; for (const e of paras) e.state = 'combat';
+      await until(() => { Game.objExtra = aliveIn(paras) ? `Paratroopers: ${aliveIn(paras)}` : ''; return aliveIn(paras) <= 1 && near(M2.terminal, 16); });
+      Game.alertAll = false; Game.objExtra = '';
+      Game.checkpoint(1);
+    }
+    // ---------------- 1: the machine gun ----------------
+    let mgObj = null;
+    if (cp <= 1) {
+      if (cp === 1) await Game.fade(0, 1);
+      marek.follow = bartek.follow = szymon.follow = null;
+      marek.pos = [-8, 0, -5]; bartek.pos = [6, 0, -6]; szymon.pos = [-1, 0, -9];
+      marek.goal = [-9, 0, -6]; bartek.goal = [6, 0, -7]; szymon.goal = [0.5, 0, -10];
+      for (const s of squad) { s.holdPos = true; s.crouch = true; }
+      const ola = ally('Ola', -15, 0, LOOKS.ola(), { hold: true, crouch: true, acc: 2.4 }); ola.pos = [-15, 4.56, -13];
+      await say('Ola', "I'm on the terminal roof. I can see the whole plaza. They're massing on the city road.", null, COL.ola);
+      await say('Marek', "The ferry needs time to load. Was, that UKM in the nest. Get on it.", null, COL.marek);
+      Game.objective('Man the machine gun', [M2.mg[0], 1.2, M2.mg[2]]);
+      const gunPos = [M2.mg[0], 0, M2.mg[2]];
+      mgObj = { draw() { if (pl.mounted) return; const b = M4.chain(M4.T(gunPos[0], 0, gunPos[2] + 0.4), M4.RY(PI)); GL.drawMesh(GL.meshes.rbox, M4.chain(b, M4.T(0, 1.05, -0.2), M4.S(0.12, 0.14, 0.8)), TILE.black, [0.7, 0.7, 0.7]); GL.drawMesh(GL.meshes.rbox, M4.chain(b, M4.T(0, 1.08, -0.85), M4.S(0.05, 0.05, 0.6)), TILE.black); for (const a of [0, 2.1, 4.2]) GL.box(M4.chain(b, M4.T(0, 0.5, 0), M4.RY(a), M4.RX(0.35), M4.S(0.04, 1, 0.04)), TILE.black); } };
+      World.dyn.push(mgObj);
+      let mounted = false;
+      const mgIt = Game.addInteract({ pos: [M2.mg[0], 1.1, M2.mg[2] + 0.4], r: 2.4, wide: true, label: 'Use the machine gun', use: () => { mgIt.enabled = false; pl.mount({ pos: [M2.mg[0], 0, M2.mg[2] - 0.4], yaw: PI, arc: 1.15 }); mounted = true; } });
+      await until(() => mounted);
+      Game.canDismount = false;
+      UI.hint(Input.touch ? 'Hold FIRE in bursts. If the barrel overheats you have to wait for it to cool.' : 'Fire in bursts. If the barrel OVERHEATS you have to wait for it to cool.', 6);
+      Game.objective('Hold the plaza while the ferry loads');
+      const foes = []; let t = 95, trickle = 0, trucksIn = false;
+      const truck = (x0, stopZ) => {
+        const tr = { p: [x0, 0, 140], stopped: false, draw() { const b = M4.chain(M4.T(this.p[0], 0, this.p[2]), M4.RY(PI)); const P = (x, y, z, sx, sy, sz, tile, col = [0.9, 0.9, 0.95]) => GL.box(M4.chain(b, M4.T(x, y, z), M4.S(sx, sy, sz)), tile, col, [2, 1]); P(0, 1.6, -2.6, 2.4, 1.9, 2, TILE.greycamo); P(0, 1.0, 1.2, 2.6, 0.8, 5.4, TILE.greycamo); P(0, 2.3, 1.2, 2.6, 1.8, 5.4, TILE.canvas, [0.6, 0.62, 0.66]); for (const z of [-2.6, 0.8, 2.6]) for (const x of [-1.15, 1.15]) P(x, 0.5, z, 0.4, 1, 1, TILE.tyre, [1, 1, 1]); GL.box(M4.chain(b, M4.T(-0.8, 1.2, -3.62), M4.S(0.3, 0.2, 0.05)), TILE.glow, [1, 0.9, 0.7], [1, 1], 1); GL.box(M4.chain(b, M4.T(0.8, 1.2, -3.62), M4.S(0.3, 0.2, 0.05)), TILE.glow, [1, 0.9, 0.7], [1, 1], 1); },
+          update(dt) { if (!this.stopped) { this.p[2] -= dt * 14; Audio.noise(0.05, 150, 1, 0.06, 'lowpass', this.p); if (this.p[2] <= stopZ) { this.stopped = true; for (let i = 0; i < 6; i++) setTimeout(() => { if (live()) foes.push(enemy(this.p[0] + rand(-1.5, 1.5), this.p[2] + 4, this.p[0] + rand(-12, 12), this.p[2] - rand(6, 18))); }, i * 500); } } } };
+        World.dyn.push(tr); Game.targets.push({ hit: (o, d, m) => { const tt = World.rayBox(o, d, [tr.p[0] - 1.4, 0, tr.p[2] - 4], [tr.p[0] + 1.4, 3.2, tr.p[2] + 4], m); if (tt < 0) return false; World.impact([o[0] + d[0] * tt, o[1] + d[1] * tt, o[2] + d[2] * tt], [0, 0, 1]); return true; } });
+      };
+      while (t > 0 && live()) {
+        await wait(0.25); t -= 0.25; trickle -= 0.25;
+        Game.objExtra = `Ferry loading: ${Math.ceil(t)}s   Enemies: ${aliveIn(foes)}`;
+        if (trickle <= 0 && aliveIn(foes) < 9) { trickle = rand(1.2, 2.4); const fromYard = Math.random() < 0.35; foes.push(fromYard ? enemy(rand(20, 40), rand(10, 40), rand(4, 14), rand(6, 24)) : enemy(rand(-10, 10), rand(70, 90), rand(-18, 18), rand(16, 40))); }
+        if (!trucksIn && t < 70) { trucksIn = true; say('Ola', 'Trucks on the city road! Two of them!', 2.4, COL.ola); truck(-2.5, 46); setTimeout(() => live() && truck(2.5, 54), 2500); }
+        if (t === 50) say('Bartek', "They're in the containers again, right side!", 2.4, COL.kuba);
+        if (t === 30) say('Marek', 'Keep that gun talking, Was!', 2, COL.marek);
+      }
+      // the helicopter arrives and hits the nest
+      const heli = new Heli(); World.dyn.push(heli); World.rocketTargets.push(heli); L.heli = heli;
+      Audio.noise(3, 140, 1, 0.5, 'lowpass');
+      await say('Szymon', 'What is that? WHAT IS THAT?', 2, COL.damian);
+      await wait(1.5);
+      World.explode([M2.mg[0] + 1, 0.6, M2.mg[2] + 2], 4, 25, null, 1.4); World.flash = [1, 0.8, 0.5, 0.5];
+      pl.dismount(); pl.pos = [M2.mg[0], 0, M2.mg[2] - 2]; pl.vel = [0, 4, -3]; mgObj.draw = () => { };
+      for (const e of foes) if (!e.dead && e.pos[2] > 30) { e.dead = true; e.pos = [0, -50, 0]; }
+      Game.checkpoint(2);
+    }
+    // ---------------- 2: the helicopter ----------------
+    if (cp <= 2) {
+      let heli = L.heli;
+      if (cp === 2) { heli = new Heli(); heli.p = [40, 25, 30]; heli.state = 'circle'; World.dyn.push(heli); World.rocketTargets.push(heli); L.heli = heli; marek.pos = [-9, 0, -6]; bartek.pos = [6, 0, -7]; szymon.pos = [0.5, 0, -10]; for (const s of squad) { s.holdPos = true; s.crouch = true; } await Game.fade(0, 1); }
+      await say('Marek', 'HELICOPTER! Get under cover!', 2, COL.marek);
+      await say('Szymon', "There's a rocket launcher in the armoury! The blue container by the crane!", null, COL.damian);
+      Game.objective('Get the rocket launcher', M2.armDoor);
+      let gotIt = false;
+      Game.addInteract({ pos: M2.armDoor, r: 2.6, wide: true, label: 'Take the RPG-7', use: it => { it.enabled = false; gotIt = true; pl.prevPrimary = pl.loadout[0]; pl.loadout[0] = 'rpg'; pl.ammo.rpg = { mag: 1, res: 5 }; pl.cur = 0; pl.swapT = 0.5; Audio.reload(1); } });
+      const foes = [];
+      (async () => { while (live() && heli.state !== 'gone') { await wait(rand(5, 8)); if (aliveIn(foes) < 4) foes.push(enemy(rand(-10, 10), rand(60, 80), rand(-14, 14), rand(14, 34))); } })();
+      await until(() => gotIt);
+      UI.hint(Input.touch ? 'AIM, then FIRE. Rockets are slow: aim where the helicopter is going.' : 'Aim with RIGHT MOUSE and fire. Rockets are slow: aim ahead of the helicopter. R to reload.', 7);
+      Game.objective('Shoot down the helicopter');
+      let ammoWarned = false;
+      await until(() => {
+        Game.objExtra = `Hits: ${heli.hits} / 2`;
+        if (pl.ammo.rpg && pl.ammo.rpg.mag + pl.ammo.rpg.res === 0 && !ammoWarned) { ammoWarned = true; say('Szymon', 'More rockets in the armoury!', 2, COL.damian); const it = Game.addInteract({ pos: M2.armDoor, r: 2.6, wide: true, label: 'Take more rockets', use: () => { pl.ammo.rpg.res += 4; ammoWarned = false; it.enabled = false; Audio.reload(1); } }); }
+        return heli.state === 'crash' || heli.state === 'gone';
+      });
+      Game.objExtra = '';
+      await say('Bartek', 'YES! It’s going down!', 2, COL.kuba);
+      await until(() => heli.state === 'gone');
+      await wait(1);
+      if (pl.loadout[0] === 'rpg') { pl.loadout[0] = pl.prevPrimary || 'beryl'; if (!pl.ammo[pl.loadout[0]]) pl.giveWeapon(pl.loadout[0]); pl.cur = 0; pl.swapT = 0.5; }
+      for (const e of foes) if (!e.dead) e.damage(999, null, false);
+      Game.checkpoint(3);
+    }
+    // ---------------- 3: warehouse 3, the civilians, the fuel depot ----------------
+    if (cp <= 3) {
+      if (cp === 3) await Game.fade(0, 1);
+      civFlow = false;
+      for (const s of squad) { s.holdPos = false; s.crouch = false; s.follow = pl; s.goal = null; }
+      await say('Marek', "Ferry's ready to cast off. But there are still people hiding in warehouse 3!", null, COL.marek);
+      await say('Kapitan', 'Gryf, the captain will give you three minutes. Not one more.', null, COL.kapitan);
+      Game.objective('Clear warehouse 3', [-49, 0, 6.5]);
+      // civilians hiding at the back of the warehouse
+      const hiders = [];
+      for (const [x, z] of [[-67, 13], [-67, 15], [-66, 16.5], [-68, 20], [-65.5, 21.5], [-67.5, 23]]) { const c = new Soldier({ team: 'npc', x, z, look: LOOKS.civilian(), armed: false, crouch: true, yaw: -PI / 2 }); World.actors.push(c); hiders.push(c); }
+      const wh = [];
+      for (const [x, z] of [[-55, 6], [-58, 12], [-62, 16], [-56, 22], [-63, 8], [-60, 24], [-53, 18], [-66, 3]]) wh.push(enemy(x, z, null, null, { hold: true, noArrive: true, yaw: -PI / 2, crouch: Math.random() < 0.4, alert: false, alertR: 22 }));
+      await until(() => pl.pos[0] < -46);
+      Game.alertAll = true;
+      await until(() => { Game.objExtra = `Enemies: ${aliveIn(wh)}`; return aliveIn(wh) === 0; });
+      Game.alertAll = false; Game.objExtra = '';
+      await say('Tony', "It's alright! We're Polish Army! Get to the ferry, now, go!", null, COL.tony);
+      Game.objective('Get the civilians to the ferry', M2.ferryGang);
+      let boarded = 0;
+      for (const c of hiders) { c.crouch = false; c.noclip = true; const route = [[-49, 0, 6.5], [-30, 0, 10], [-10, 0, -4], [-10, 0, -27], [-10, 0, -29.5]]; c.run = true; c.speed = 0.8; const next = () => { if (!route.length) { c.dead = true; c.pos = [0, -60, 0]; boarded++; return; } c.goal = route.shift(); c.onArrive = next; }; next(); }
+      // harassment while they run
+      const harass = [];
+      for (const [x, z, gx, gz] of [[-10, 70, -12, 30], [10, 72, 4, 32], [24, 40, 12, 24], [-30, 60, -24, 34], [0, 80, -6, 40]]) harass.push(enemy(x, z, gx, gz));
+      const civAlive = () => hiders.filter(c => !c.dead || c.pos[1] < -30).length;
+      for (const c of hiders) { const d0 = c.damage.bind(c); c.damage = function (n, src) { if (src && src.team === 'enemy') { this.hp -= n; if (this.hp <= 0) { this.dead = true; this.lost = true; } } }; c.hp = 160; }
+      let lastT = 90;
+      const t0 = World.time;
+      await until(() => { const left = hiders.filter(c => !c.dead).length; lastT = 90 - (World.time - t0); Game.objExtra = `Civilians boarded: ${boarded} / ${hiders.length}`; return left === 0 || lastT <= 0; });
+      Game.objExtra = '';
+      if (boarded === hiders.length) Game.trophy('everyone');
+      if (boarded > 0) await say('Ola', `They're aboard! ${boarded} of them, they made it!`, 2.6, COL.ola);
+      // the fuel depot goes up
+      await say('Szymon', "Shells incoming on the fuel depot! It's going to blow!", 2.4, COL.damian);
+      await say('Marek', 'Get away from the docks! West! RUN!', 2, COL.marek);
+      Game.objective('Get away from the fuel depot', M2.escape);
+      ferry.leaving = true;
+      let chain = true;
+      (async () => {
+        const tanks = [[82, -10], [96, -10], [82, 8], [96, 8]];
+        for (const [x, z] of tanks) { if (!live()) return; World.explode([x, 6, z], 14, 0, null, 2.6); World.smoke([x, 6, z], 14, 4, 10); World.env.lights.push({ p: [x, 8, z], c: [3, 1.4, 0.4], r: 50 }); World.flash = [1, 0.6, 0.3, 0.5]; await wait(0.9); }
+        // the fire races west along the quay after Tony
+        let fx = 70;
+        while (chain && live() && fx > -110) {
+          await wait(0.5); fx -= rand(4, 7);
+          World.explode([fx, 0.5, M2.quay + rand(2, 12)], 6, 0, null, 1.2);
+          if (Math.random() < 0.5) World.env.lights.push({ p: [fx, 2, M2.quay + 6], c: [1.8, 0.8, 0.3], r: 16 });
+          if (pl.pos[0] > fx - 3 && Math.abs(pl.pos[2] - (M2.quay + 7)) < 14) pl.damage(26, [fx, 0.5, pl.pos[2]]);
+        }
+      })();
+      await until(() => near(M2.escape, 8));
+      chain = false;
+      // ending: watching the ferry leave from the west quay
+      Game.cutscene = true; pl.locked = true; Game.marker = null; UI.setObjective('');
+      for (const a of World.actors) if (a.team === 'enemy') a.dead = true;
+      marek.follow = bartek.follow = szymon.follow = null;
+      marek.pos = [-78, 0, -26]; bartek.pos = [-76, 0, -25.5]; szymon.pos = [-80, 0, -25]; for (const s of squad) { s.yaw = 0; s.goal = null; s.crouch = false; s.update = function () { this.vel = [0, 0, 0]; this.muzzle = 0; }; s.aimPose = 0.2; }
+      const cam = { p: [-77, 1.8, -21], yaw: 0, pitch: 0.02, fov: 55 }; Game.cam = cam;
+      cam.yaw = M4.lookAt(cam.p, [ferry.x, 6, ferry.z]).yaw;
+      await wait(1);
+      await say('Bartek', 'They made it. They actually made it.', 2.6, COL.kuba);
+      await say('Marek', 'They did.', 2, COL.marek);
+      for (let i = 0; i < 90; i++) { cam.yaw += angDiff(cam.yaw, M4.lookAt(cam.p, [ferry.x, 6, ferry.z]).yaw) * 0.05; await wait(1 / 60); }
+      await say('Ola', 'Half the harbour is on fire.', 2.4, COL.ola);
+      await say('Kapitan', 'Gryf, fall back to the old town. Szczecin is not lost. Not yet.', 3.4, COL.kapitan);
+      await say('Tony', '(It was lost by the end of the week.)', 3.4, COL.tony);
+      await Game.fade(1, 0.8);
+      Game.trophy('harbour');
+      Save.data.progress.mission = Math.max(Save.data.progress.mission, 2); Save.data.progress.cp = null; Save.write();
+      Game.cutscene = false; Game.cam = null; pl.locked = false;
+      await Game.missionComplete('Harbour of Fire • Port of Szczecin');
       Game.load('camp1', 1);
     }
   }

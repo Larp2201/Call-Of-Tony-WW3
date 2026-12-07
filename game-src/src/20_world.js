@@ -4,7 +4,7 @@ const World = {
   env: null, player: null, time: 0, decals: [], grenades: [], tracers: [], shake: 0, flash: [1, 1, 1, 0], dyn: [],
   reset(env) {
     this.mbs = [new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder()]; this.mb = this.mbs[0]; this.mesh = null; this.meshes = []; this.solids = []; this.props = []; this.actors = []; this.fx = [];
-    this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = [];
+    this.lights = []; this.interact = []; this.triggers = []; this.decals = []; this.grenades = []; this.tracers = []; this.dyn = []; this.rockets = []; this.rocketTargets = [];
     this.env = Object.assign({ sun: [0.4, -0.8, 0.3], sunCol: [0.5, 0.5, 0.45], amb: [0.35, 0.35, 0.35], fog: [0.2, 0.22, 0.25], fogD: 0.02, sky: [0.2, 0.22, 0.25] }, env);
     const s = this.env.sun, l = Math.hypot(...s); this.env.sun = s.map(v => v / l);
     this.time = 0; this.shake = 0; this.flash = [1, 1, 1, 0];
@@ -138,7 +138,11 @@ const World = {
       if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], a.center())) a.damage(dmg * (1 - d / radius) ** 1.2 * (a.team === 'ally' ? 0.25 : 1), src, false, p);
     }
   },
-  tracer(a, b, col = [1, 0.85, 0.5]) { this.tracers.push({ a: a.slice(), b: b.slice(), life: 0.06, col }); },
+  tracer(a, b, col = [1, 0.85, 0.5]) {
+    // a shot coming at Tony stops short of the camera instead of filling the screen
+    if (this.player) { const e = this.player.eye(), d = dist3(b, e); if (d < 2.5) { const L = dist3(a, b) || 1, k = Math.max(0, (L - 2.5) / L); b = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; } }
+    this.tracers.push({ a: a.slice(), b: b.slice(), life: 0.06, col });
+  },
   impact(p, n) {
     this.spark(p, 4, [1, 0.85, 0.5], 3, 0.04, 0.2);
     this.dust(p, 3, [0.45, 0.42, 0.36], 1, 0.12, 0.5);
@@ -162,6 +166,7 @@ const World = {
     this.flash[3] = Math.max(0, this.flash[3] - dt * 2);
     for (const g of this.grenades) g.update(dt);
     this.grenades = this.grenades.filter(g => !g.done);
+    for (const r of this.rockets) r.update(dt); this.rockets = this.rockets.filter(r => !r.done);
     for (const a of this.actors) a.update(dt);
     for (const d of this.dyn) if (d.update) d.update(dt);
     for (const t of this.triggers) if (!t.done && this.player) { const p = this.player.pos; if (p[0] > t.min[0] && p[0] < t.max[0] && p[2] > t.min[2] && p[2] < t.max[2]) { t.done = !t.repeat; t.fn(); } }
@@ -176,6 +181,7 @@ const World = {
     gl0.disable(gl0.POLYGON_OFFSET_FILL);
     for (const d of this.dyn) if (d.draw) d.draw();
     for (const a of this.actors) a.draw();
+    for (const r of this.rockets) { const yaw = Math.atan2(-r.v[0], -r.v[2]), pitch = Math.atan2(r.v[1], Math.hypot(r.v[0], r.v[2])); GL.drawMesh(GL.meshes.head, M4.chain(M4.T(r.p[0], r.p[1], r.p[2]), M4.RY(yaw), M4.RX(pitch - PI / 2), M4.S(0.12, 0.5, 0.12)), TILE.helmet, [0.6, 0.6, 0.5]); GL.box(M4.chain(M4.T(r.p[0] - r.v[0] * 0.012, r.p[1] - r.v[1] * 0.012, r.p[2] - r.v[2] * 0.012), M4.S(0.25)), TILE.glow, [1, 0.7, 0.3], [1, 1], 1); }
     for (const g of this.grenades) GL.box(M4.chain(M4.T(g.p[0], g.p[1], g.p[2]), M4.RX(g.spin), M4.S(0.1, 0.13, 0.1)), TILE.helmet);
     // decals (scorch marks, bullet holes)
     gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-6, -24);
@@ -269,6 +275,26 @@ function drawHumanoid(h) {
     gl.cullFace(gl.BACK);
   }
   for (const [mesh, M, sx, sy, sz, tile, col] of parts) GL.drawMesh(mesh, M4.chain(M, M4.S(sx, sy, sz)), tile, col);
+}
+
+// ================= ROCKET (RPG and helicopter rockets) =================
+class Rocket {
+  constructor(p, d, owner, speed = 55, dmg = 220, radius = 6) { this.p = p.slice(); this.v = d.map(x => x * speed); this.owner = owner; this.life = 6; this.done = false; this.dmg = dmg; this.radius = radius; this.trail = 0; }
+  update(dt) {
+    this.life -= dt; this.v[1] -= 1.2 * dt;
+    const step = [this.v[0] * dt, this.v[1] * dt, this.v[2] * dt], L = Math.hypot(...step), n = step.map(x => x / L);
+    let hitT = World.rayStatic(this.p, n, L).t, hit = hitT < L;
+    for (const t of World.rocketTargets) { const tt = t.rocketHit(this.p, n, L, this.owner); if (tt != null && tt < hitT) { hitT = tt; hit = true; } }
+    for (const a of World.actors) { if (a.dead || a === this.owner || (this.owner && this.owner.team && a.team === this.owner.team)) continue; const h = a.rayHit(this.p, n, L); if (h && h.t < hitT) { hitT = h.t; hit = true; } }
+    if (this.p[1] < -0.8) hit = true;
+    if (hit || this.life <= 0) {
+      const hp = [this.p[0] + n[0] * Math.min(hitT, L), this.p[1] + n[1] * Math.min(hitT, L), this.p[2] + n[2] * Math.min(hitT, L)];
+      this.done = true; World.explode(hp, this.radius, this.dmg, this.owner, 1.2); return;
+    }
+    this.p = [this.p[0] + step[0], this.p[1] + step[1], this.p[2] + step[2]];
+    this.trail -= dt; if (this.trail <= 0) { this.trail = 0.02; World.fx.push({ p: this.p.slice(), v: [rand(-0.3, 0.3), rand(0.2, 0.6), rand(-0.3, 0.3)], life: 1.4, max: 1.4, size: 0.35, col: [0.7, 0.68, 0.64], tile: TILE.plain, grav: 0.2, emit: 0, grow: 1.6, alpha: 0.7 }); }
+    Audio.noise(0.04, 1200, 1, 0.05, 'bandpass', this.p);
+  }
 }
 
 // ================= GRENADE =================

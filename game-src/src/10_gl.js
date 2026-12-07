@@ -254,9 +254,9 @@ const GL = {
     fill(36, '#d9cfa8'); { const [x, y] = at(36); g.fillStyle = '#c8102e'; g.fillRect(x + 4, y + 4, T - 8, 18); g.fillStyle = '#fff'; g.font = 'bold 8px sans-serif'; g.fillText('WOJSKO', x + 14, y + 16); g.fillStyle = '#3b4430'; g.fillRect(x + 16, y + 26, 32, 30); g.fillStyle = '#222'; g.font = '6px sans-serif'; g.fillText('BRONIMY POLSKI', x + 6, y + 62); }
     // 37-41 squad faces
     face(37, '#d4a483', '#4a3a2a', '#3a2a1a', { beard: '#4a3a2a' }); // Marek
-    face(38, '#dcb595', '#8a4520', '#2f4a2a', { brow: '#6a3418' }); // Kuba
+    face(38, '#dcb595', '#8a4520', '#2f4a2a', { brow: '#6a3418' }); // Bartek
     face(39, '#e0b8a0', '#2a1c14', '#3a5a6a', { longHair: true }); // Ola
-    face(40, '#cfa080', '#1e1e1e', '#2b1f15', { glasses: true }); // Damian
+    face(40, '#cfa080', '#1e1e1e', '#2b1f15', { glasses: true }); // Szymon
     face(41, '#c49474', '#8a8a8a', '#2a2a2a', { moustache: '#7a7a7a', scar: true }); // Kapitan
     face(42, '#b89070', '#2a2a2a', '#1a1a1a', { balaclava: true }); // enemy
     // 43 gas mask
@@ -433,6 +433,10 @@ class MeshBuilder {
       if (capT[1] > 0.001) this.tri([0, capT[0], 0], P(capT[1], capT[0], i), P(capT[1], capT[0], i + 1), [0, 1, 0], [0.5, 0.02], [(i + 0.5) / n, 0.02], [(i + 1.5) / n, 0.02], 0, col);
       if (capB[1] > 0.001) this.tri([0, capB[0], 0], P(capB[1], capB[0], i + 1), P(capB[1], capB[0], i), [0, -1, 0], [0.5, 0.97], [(i + 1.5) / n, 0.97], [(i + 0.5) / n, 0.97], 0, [0.6, 0.6, 0.6]);
     }
+  }
+  latheAt(prof, n, cx, cy, cz, sx, sy, sz, tile, col = [1, 1, 1]) {
+    const t = new MeshBuilder(); t.lathe(prof, n); const tx = tile % ATLAS_N, ty = Math.floor(tile / ATLAS_N);
+    for (let i = 0; i < t.v.length; i += 13) { const v = t.v.slice(i, i + 13); v[0] = cx + v[0] * sx; v[1] = cy + v[1] * sy; v[2] = cz + v[2] * sz; v[6] *= Math.max(1, sx * 2); v[7] *= Math.max(1, sy / 2); v[8] = tx; v[9] = ty; v[10] *= col[0]; v[11] *= col[1]; v[12] *= col[2]; this.v.push(...v); }
   }
   quad(tile, col) { this.face([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1], 1, 1, tile, col); }
   // a sloped roof / ramp along X rising toward +X? generic: four corners given

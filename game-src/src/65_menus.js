@@ -11,7 +11,7 @@ const Menus = {
     items.push({ label: 'Mission Select', act: () => UI.openMenu(this.missionSelect()) });
     items.push({ label: 'Trophies', act: () => UI.openMenu(this.trophies(() => UI.openMenu(this.title()))) });
     items.push({ label: 'Settings', act: () => UI.openMenu(this.settings(() => UI.openMenu(this.title()))) });
-    return { titleBig: true, items, top: 0.24, dim: 0.35, footer: 'v0.1 • Act I in progress • PC: WASD, mouse, Shift run, C crouch, R reload, G grenade, Q swap, V knife, E use', draw: (g, s, W, H) => {
+    return { titleBig: true, items, top: 0.24, dim: 0.35, footer: 'v0.4 • Act I in progress • PC: WASD, mouse, Shift run, C crouch, R reload, G grenade, Q swap, V knife, E use', draw: (g, s, W, H) => {
       UI.text(`Gold controllers ${Game.goldCount()} / ${GOLD_TOTAL}`, W - 30 * s, H - 34 * s, UI.font(13), '#f0c540', 'right');
     } };
   },
@@ -26,7 +26,7 @@ const Menus = {
     return { title: 'MISSION SELECT', sub: 'Replay anything you have unlocked. Trophies still count.', back: () => UI.openMenu(this.title()), items: [
       { label: 'Act I — Szczecin Army Base (camp)', act: () => this.startCamp(false) },
       { label: '1. Border Watch', act: () => { UI.menu = null; Game.load('m1'); } },
-      { label: '2. Harbour of Fire  (next update)', disabled: true },
+      { label: p.mission >= 1 ? '2. Harbour of Fire' : '2. Harbour of Fire  (locked)', disabled: p.mission < 1, act: () => { UI.menu = null; Game.load('m2'); } },
       { label: '3. The City Falls  (next update)', disabled: true }
     ] };
   },

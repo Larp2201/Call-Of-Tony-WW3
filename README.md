@@ -2,21 +2,22 @@
 
 A gritty PS2-style first-person shooter for PC, Android and iPhone. You play Sergeant Anthony "Tony" Was of the Polish Army, in the days when Franz Müller's German People's Front invades Poland.
 
-## What's in it (v0.1)
+## What's in it (v0.4)
 
 - **Start menu** with Continue, New Game (Recruit / Regular / Hardened / Veteran), Mission Select, Trophies and Settings.
 - **Intro:** the interrogation, then the Act I title card.
 - **Act I camp: Szczecin Army Base.** Walk around, talk to the squad, and go to the marked spot to start the next mission.
   - Barracks with Tony's room, a storeroom and a common room
-  - Mess hall: Marek's bigos, Damian with his radio, and the TV news
+  - Mess hall: Marek's bigos, Szymon with his radio, and the TV news
   - Shooting range challenge (10 targets, 20 seconds)
   - Armoury cage to swap your rifle (Beryl, Glauberyt SMG, Mossberg shotgun)
   - Command tent: Kapitan Zieliński starts the mission
   - Hidden secrets 👀
-- **Mission 1: Border Watch** (about 7 to 8 minutes). A night patrol past the abandoned Kamiński farm to the Kołbaskowo checkpoint, the watchtower and binoculars, the invasion, holding the sandbag line against three waves while Damian radios Szczecin, the tank, fighting back through the overrun checkpoint, the retreat under artillery, and the escape in the truck. It has checkpoints, and a stats screen at the end.
-- **Trophies**, including hidden ones, and **gold controllers** (2 of 10 in this version).
+- **Mission 1: Border Watch** (about 7 to 8 minutes). A night patrol past the abandoned Kamiński farm to the Kołbaskowo checkpoint, the watchtower and binoculars, the invasion, holding the sandbag line against three waves while Szymon radios Szczecin, the tank, fighting back through the overrun checkpoint, the retreat under artillery, and the escape in the truck. It has checkpoints, and a stats screen at the end.
+- **Mission 2: Harbour of Fire** (dawn at the Port of Szczecin). Clear paratroopers out of the container yard, man the UKM machine gun while the last ferry to Ystad loads (watch the barrel heat), shoot down an attack helicopter with an RPG-7, clear warehouse 3, get the hidden civilians onto the ferry, and run from the exploding fuel depot.
+- **Trophies**, including hidden ones, and **gold controllers** (3 of 10 in this version).
 
-Coming next: Mission 2 (Harbour of Fire) and Mission 3 (The City Falls).
+Coming next: Mission 3 (The City Falls).
 
 ## Downloads
 

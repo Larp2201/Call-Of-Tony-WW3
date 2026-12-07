@@ -143,7 +143,7 @@ Levels.m1 = {
   async script(cp, g) {
     const pl = World.player, L = this;
     const ally = (name, x, z, look) => { const s = new Soldier({ team: 'ally', x, z, look, name, invuln: true, acc: 1 }); World.actors.push(s); return s; };
-    const marek = ally('Marek', 3, 39, LOOKS.marek()), kuba = ally('Kuba', -1.5, 40, LOOKS.kuba()), damian = ally('Damian', 1.5, 41.5, LOOKS.damian());
+    const marek = ally('Marek', 3, 39, LOOKS.marek()), kuba = ally('Bartek', -1.5, 40, LOOKS.kuba()), damian = ally('Szymon', 1.5, 41.5, LOOKS.damian());
     const squad = [marek, kuba, damian];
     let ola = null;
     const live = () => g === Game.gen;
@@ -160,17 +160,17 @@ Levels.m1 = {
       Game.objective('Patrol north to the Kamiński farm', [12, 0, -20]);
       UI.hint(Input.touch ? 'Move with the left stick, drag the right side to look.' : 'WASD to move, mouse to look.', 6);
       await until(() => pl.pos[2] < 28);
-      await say('Kuba', "Bet you a pack of smokes the radio's just broken.", null, COL.kuba);
-      await say('Damian', "It's not broken. I checked it. Twice.", null, COL.damian);
+      await say('Bartek', "Bet you a pack of smokes the radio's just broken.", null, COL.kuba);
+      await say('Szymon', "It's not broken. I checked it. Twice.", null, COL.damian);
       await say('Marek', 'Check it a third time.', null, COL.marek);
       await until(() => pl.pos[2] < 14);
       await say('Marek', "My grandfather walked this road in '45. Going the other way.", null, COL.marek);
-      await say('Kuba', "Which way's the other way?", null, COL.kuba);
+      await say('Bartek', "Which way's the other way?", null, COL.kuba);
       await say('Marek', 'Home.', 2, COL.marek);
       await until(() => pl.pos[2] < 2);
-      await say('Kuba', 'Hey, Tony. What did you do before the army?', null, COL.kuba);
+      await say('Bartek', 'Hey, Tony. What did you do before the army?', null, COL.kuba);
       await say('Tony', 'Stuff.', 1.6, COL.tony);
-      await say('Kuba', 'Stuff.', 1.6, COL.kuba);
+      await say('Bartek', 'Stuff.', 1.6, COL.kuba);
       await say('Tony', 'Classified stuff.', 2.2, COL.tony);
       await until(() => near([12, 0, -20], 12));
       await say('Marek', "Kamiński farm. Old man always waves from the window. Lights are off.", null, COL.marek);
@@ -195,9 +195,9 @@ Levels.m1 = {
       await until(() => near(M1.checkpoint, 10));
       Game.marker = null;
       await say('Marek', 'Where is everyone?', null, COL.marek);
-      await say('Kuba', "Barrier's up. Lights on. Coffee's still warm.", null, COL.kuba);
+      await say('Bartek', "Barrier's up. Lights on. Coffee's still warm.", null, COL.kuba);
       Game.addInteract({ pos: [5.85, 0.95, M1.checkpoint[2] - 1.9], r: 2.2, wide: true, label: 'Read the logbook', use: async it => { it.enabled = false; await say('Logbook', '22:40 — lights on the German side. Lots of them. Calling it in. No answer.', 4, '#e8e2cc'); } });
-      await say('Damian', "Radio's dead. Not broken. Jammed. Someone is jamming us.", null, COL.damian);
+      await say('Szymon', "Radio's dead. Not broken. Jammed. Someone is jamming us.", null, COL.damian);
       await say('Marek', "Was. Get up that tower. Wiśniewska's up there. Tell me what she sees.", null, COL.marek);
       Game.checkpoint(1);
     }
@@ -264,7 +264,7 @@ Levels.m1 = {
       spawnWave([[-2, -150, -1.5, -112, 0], [2, -152, 1, -106.5, 0.3], [-1, -156, -8, -115.5, 0.8], [1.5, -158, 6, -115.5, 1.2], [0, -162, -4.5, -112, 1.8], [-2.5, -165, 9.5, -115.5, 2.6], [1, -168, 4, -113, 3.4]]);
       await wait(4);
       await until(() => { updateCount(); return aliveIn(enemies) === 0; });
-      say('Kuba', 'Is that it? Is that all of them?', null, COL.kuba);
+      say('Bartek', 'Is that it? Is that all of them?', null, COL.kuba);
       await wait(2.5);
       await say('Ola', 'No. More coming. Trucks on the bridge.', null, COL.ola);
       UI.hint(Input.touch ? 'Tap GREN to throw a grenade.' : 'Press G to throw a grenade. Q swaps to your pistol.', 6);
@@ -273,22 +273,22 @@ Levels.m1 = {
         [-25, -116, -16, -104, 4], [25, -116, 16, -104, 4.5], [-30, -112, -18, -102, 7], [30, -112, 18, -102, 7.5]]);
       await wait(5);
       await until(() => { updateCount(); return aliveIn(enemies) <= 1; });
-      // the radio: hold for a minute while Damian calls it in
-      await say('Damian', "Marek! I've found a frequency they're not jamming! I need one minute!", null, COL.damian);
-      await say('Marek', 'You heard him! Nobody gets near Damian!', null, COL.marek);
-      Game.objective('Protect Damian while he radios Szczecin');
+      // the radio: hold for a minute while Szymon calls it in
+      await say('Szymon', "Marek! I've found a frequency they're not jamming! I need one minute!", null, COL.damian);
+      await say('Marek', 'You heard him! Nobody gets near Szymon!', null, COL.marek);
+      Game.objective('Protect Szymon while he radios Szczecin');
       let t = 60, trickle = 0, flanked = false;
       while (t > 0 && live()) {
         await wait(0.25); t -= 0.25; trickle -= 0.25;
         Game.objExtra = `Radio: ${Math.ceil(t)}s   Enemies: ${aliveIn(enemies)}`;
         if (trickle <= 0 && aliveIn(enemies) < 7) { trickle = rand(2.5, 4); const x = rand(-3, 3); enemies.push(enemy(x, -150 - rand(0, 10), rand(-10, 10), rand(-116, -107))); }
-        if (!flanked && t < 32) { flanked = true; say('Kuba', 'Right side! In the trees!', 2, COL.kuba); for (const [x, z, gx, gz] of [[32, -96, 15, -97], [34, -100, 16, -101], [30, -92, 14, -93]]) enemies.push(enemy(x, z, gx, gz)); }
-        if (t === 40) say('Damian', 'Szczecin, Szczecin, this is Gryf, come in...', 3, COL.damian);
-        if (t === 20) say('Damian', 'Come on, come on, come ON...', 2.5, COL.damian);
+        if (!flanked && t < 32) { flanked = true; say('Bartek', 'Right side! In the trees!', 2, COL.kuba); for (const [x, z, gx, gz] of [[32, -96, 15, -97], [34, -100, 16, -101], [30, -92, 14, -93]]) enemies.push(enemy(x, z, gx, gz)); }
+        if (t === 40) say('Szymon', 'Szczecin, Szczecin, this is Gryf, come in...', 3, COL.damian);
+        if (t === 20) say('Szymon', 'Come on, come on, come ON...', 2.5, COL.damian);
       }
-      await say('Damian', 'Szczecin, this is Gryf! Kołbaskowo is under attack! The Germans are across the border! Repeat, across the border!', 5, COL.damian);
+      await say('Szymon', 'Szczecin, this is Gryf! Kołbaskowo is under attack! The Germans are across the border! Repeat, across the border!', 5, COL.damian);
       await say('Radio', '(...Gryf, this is Szczecin. Say again? Say again, Gryf?)', 3.5, COL.radio);
-      await say('Damian', "THEY'RE HERE! THEY'RE ALREADY HERE!", 2.5, COL.damian);
+      await say('Szymon', "THEY'RE HERE! THEY'RE ALREADY HERE!", 2.5, COL.damian);
       // wave 3: the gas-mask squad
       Game.objective('Hold the checkpoint');
       spawnWave([[-2, -150, -2, -112, 0, { mask: 1 }], [2, -151, 2, -108, 0.3], [0, -155, -9, -115.5, 0.6], [-2, -158, 9, -115.5, 1], [2, -161, -5, -112, 1.5], [0, -164, 5, -112, 2], [-1, -168, 0, -114, 2.6], [1, -172, -1, -110, 3.2]]);
@@ -298,7 +298,7 @@ Levels.m1 = {
       const tank = new Tank(0, -175); World.dyn.push(tank); Game.targets.push(tank);
       await wait(1.5);
       Audio.noise(3, 90, 1, 0.5, 'lowpass');
-      await say('Damian', 'What is that noise?', 2, COL.damian);
+      await say('Szymon', 'What is that noise?', 2, COL.damian);
       await until(() => tank.p[2] > -150);
       await say('Marek', "TANK! We've got nothing that can stop that!", 2.6, COL.marek);
       await say('Marek', 'Fall back! Back to the truck! MOVE! MOVE!', 2.2, COL.marek);
@@ -318,7 +318,7 @@ Levels.m1 = {
       const cpE = [];
       for (const [x, z] of [[-7, -62], [-6, -58.5], [7, -66], [9, -65], [4, -56], [-3, -54], [12, -58], [-10, -52]]) cpE.push(enemy(x, z, null, null, { hold: true, crouch: Math.random() < 0.5, noArrive: true, yaw: 0 }));
       await until(() => pl.pos[2] > -84 || aliveIn(cpE) < 8);
-      await say('Kuba', "They're at the checkpoint! They went round us through the trees!", 2.6, COL.kuba);
+      await say('Bartek', "They're at the checkpoint! They went round us through the trees!", 2.6, COL.kuba);
       Game.objective('Fight through the checkpoint', M1.checkpoint);
       await until(() => { Game.objExtra = `Enemies: ${aliveIn(cpE)}`; return aliveIn(cpE) === 0; });
       Game.objExtra = '';
@@ -329,7 +329,7 @@ Levels.m1 = {
         for (const [x, z, gx, gz] of [[-28, -14, -10, -18], [-30, -20, -12, -24], [-26, -8, -8, -10], [28, 0, 10, -4], [30, 4, 12, 6]]) { const e = enemy(x, z, gx, gz); e.onArrive = s => { s.holdPos = true; }; }
       });
       World.trigger(-60, 12, 60, 18, () => {
-        say('Kuba', 'More of them! By the trees!', 2, COL.kuba);
+        say('Bartek', 'More of them! By the trees!', 2, COL.kuba);
         for (const [x, z, gx, gz] of [[-24, 34, -9, 30], [24, 30, 9, 26], [-26, 40, -10, 38]]) { const e = enemy(x, z, gx, gz); e.onArrive = s => { s.holdPos = true; }; }
       });
       World.trigger(-60, -8, 60, 0, () => say('Marek', 'Keep moving! Do not stop!', 2, COL.marek));
@@ -348,10 +348,10 @@ Levels.m1 = {
       const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.4 + Math.sin(this.t * 11) * 0.02; } };
       World.dyn.push(ride);
       (async () => { for (let i = 0; i < 10 && live(); i++) { await wait(rand(0.8, 1.6)); World.explode([rand(-25, 25), 0, cam.p[2] - rand(30, 70)], 6, 0, null, 1.2); } })();
-      await say('Kuba', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);
+      await say('Bartek', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);
       await wait(1);
       await say('Ola', "I'm out. I'm out. I'm in the trees behind you. Go. GO.", 3, COL.ola);
-      await say('Damian', 'They heard us. Szczecin heard us. Right?', 2.6, COL.damian);
+      await say('Szymon', 'They heard us. Szczecin heard us. Right?', 2.6, COL.damian);
       await say('Marek', 'Szczecin. Everyone back to Szczecin.', 2.6, COL.marek);
       await say('Tony', '(It was the last quiet night Poland had.)', 3.5, COL.tony);
       await Game.fade(1, 0.8);

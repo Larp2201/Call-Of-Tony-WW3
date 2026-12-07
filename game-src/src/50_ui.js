@@ -6,6 +6,10 @@ const TROPHIES = [
   { id: 'bigos', name: "Bear's Bigos", desc: "Get a second helping of Marek's bigos.", tier: 'bronze' },
   { id: 'headhunter', name: 'Headhunter', desc: 'Get 5 headshots in Border Watch.', tier: 'bronze' },
   { id: 'nade', name: 'Here, Catch', desc: 'Kill 3 enemies with one grenade.', tier: 'silver' },
+  { id: 'harbour', name: 'Harbour of Fire', desc: 'Complete Mission 2: Harbour of Fire.', tier: 'bronze' },
+  { id: 'heli', name: 'Not Today', desc: 'Shoot down the attack helicopter.', tier: 'silver' },
+  { id: 'gunner', name: 'Hot Barrel', desc: 'Kill 25 enemies with the mounted machine gun.', tier: 'bronze' },
+  { id: 'everyone', name: 'Nobody Left Behind', desc: 'Get every civilian from warehouse 3 onto the ferry.', tier: 'silver' },
   { id: 'gold', name: '10 Platinums', desc: 'Find all 10 hidden gold controllers.', tier: 'gold' },
   { id: 'veteran', name: 'Tony Never Dies', desc: 'Finish the campaign on Veteran.', tier: 'gold' },
   { id: 'patch', name: 'Wrong Uniform', desc: 'Find something that doesn’t belong in Tony’s locker.', tier: 'silver', hidden: true },
@@ -78,10 +82,17 @@ const UI = {
       // ammo
       const W8 = pl.W, A = pl.A, bx = W - 30 * s, by = Input.touch ? 130 * s : H - 40 * s;
       this.text(W8.name, bx, by - 34 * s, this.font(15), '#cfc8b0', 'right');
+      if (pl.mounted) {
+        const M = pl.mounted, w = 180 * s; g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(bx - w, by - 8 * s, w, 14 * s);
+        g.fillStyle = M.over ? '#ff3a1a' : M.heat > 0.7 ? '#ff9a3a' : '#f2d27a'; g.fillRect(bx - w, by - 8 * s, w * clamp(M.heat, 0, 1), 14 * s);
+        this.text(M.over ? 'OVERHEATED' : 'HEAT', bx - w - 10 * s, by, this.font(14), M.over ? '#ff3a1a' : '#cfc8b0', 'right');
+        if (Game.canDismount) this.text(Input.touch ? 'USE to get off' : '[E] get off', bx, by + 26 * s, this.font(12), '#8d887a', 'right');
+      } else {
       this.text(`${A.mag}`, bx - 70 * s, by, this.hfont(38), A.mag <= W8.mag * 0.25 ? '#ff5a3a' : '#f2eedf', 'right');
       this.text(`/ ${A.res}`, bx, by + 4 * s, this.hfont(22), '#b8b2a0', 'right');
       for (let i = 0; i < pl.grenades; i++) { g.fillStyle = '#9aa070'; g.beginPath(); g.arc(bx - 140 * s - i * 18 * s, by + 4 * s, 6 * s, 0, TAU); g.fill(); }
-      if (pl.reloading) this.text('RELOADING', W / 2, H / 2 + 60 * s, this.font(16), '#f2d27a', 'center');
+      }
+      if (pl.mounted) { } else if (pl.reloading) this.text('RELOADING', W / 2, H / 2 + 60 * s, this.font(16), '#f2d27a', 'center');
       else if (A.mag === 0 && A.res === 0) this.text('NO AMMO', W / 2, H / 2 + 60 * s, this.font(16), '#ff5a3a', 'center');
       else if (A.mag <= W8.mag * 0.25) this.text(Input.touch ? 'TAP RELOAD' : UI.usingPad ? 'PRESS X TO RELOAD' : 'PRESS R TO RELOAD', W / 2, H / 2 + 60 * s, this.font(15), '#f2eedf', 'center');
       // grenade warning

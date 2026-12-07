@@ -72,7 +72,7 @@ class Soldier {
     const spd = (this.run ? 4.2 : 1.6) * this.speed * (this.crouch ? 0.5 : 1);
     const ml = Math.hypot(mvx, mvz); if (ml > 1) { mvx /= ml; mvz /= ml; }
     this.vel[0] = mvx * spd; this.vel[2] = mvz * spd; this.vel[1] -= 18 * dt;
-    const r = World.moveBody(this.pos, this.vel, 0.28, 1.7, dt);
+    const r = this.noclip ? (this.pos[0] += this.vel[0] * dt, this.pos[2] += this.vel[2] * dt, this.vel[1] = 0, { ground: true }) : World.moveBody(this.pos, this.vel, 0.28, 1.7, dt);
     if (r.hitWall && this.goal) { this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 2.5) { this.goal = null; this.stuckT = 0; } } else this.stuckT = 0;
     this.moving = ml > 0.1;
     if (this.moving) { this.walkPhase += dt * (this.run ? 11 : 6); this.stepT -= dt; if (this.stepT <= 0) { this.stepT = this.run ? 0.32 : 0.55; Audio.step(this.pos); } }

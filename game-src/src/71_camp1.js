@@ -115,8 +115,8 @@ function addCampPeople(backdrop) {
   const A = (o) => { const s = new Soldier(Object.assign({ team: 'npc' }, o)); World.actors.push(s); return s; };
   const p = {};
   p.marek = A({ x: 26.5, z: -34, yaw: 0, look: LOOKS.marek(), armed: false, name: 'Marek', idle: (s, dt) => { s.aimPose = 0.6 + Math.sin(World.time * 3) * 0.1; } });
-  p.damian = A({ x: 31, z: -27.6, yaw: PI, look: LOOKS.damian(), armed: false, name: 'Damian', crouch: true });
-  p.kuba = A({ x: -26.5, z: -19.8, yaw: PI * 0.8, look: LOOKS.kuba(), armed: false, name: 'Kuba' });
+  p.damian = A({ x: 31, z: -27.6, yaw: PI, look: LOOKS.damian(), armed: false, name: 'Szymon', crouch: true });
+  p.kuba = A({ x: -26.5, z: -19.8, yaw: PI * 0.8, look: LOOKS.kuba(), armed: false, name: 'Bartek' });
   p.ola = A({ x: 31.2, z: 10.6, yaw: PI, look: LOOKS.ola(), name: 'Ola' });
   p.kapitan = A({ x: 0.5, z: -30.2, yaw: 0, look: LOOKS.kapitan(), armed: false, name: 'Kapitan' });
   A({ x: 2, z: 49, yaw: PI, look: LOOKS.soldier() });
@@ -148,10 +148,11 @@ Levels.camp1 = {
       Game.cam = null; Game.cutscene = false; pl.locked = false;
       UI.hint(Input.touch ? 'Left side of the screen to move, drag the right side to look.' : 'Mouse to look, WASD to move. Click the game to capture the mouse.', 6);
       await wait(2);
-      say('Kuba', 'WAS! You alive in there? Kapitan wants you in the command tent. Like, now-ish.', null, COL.kuba);
+      say('Bartek', 'WAS! You alive in there? Kapitan wants you in the command tent. Like, now-ish.', null, COL.kuba);
     } else await Game.fade(0, 1.2);
     // ---- objective ----
     if (!afterM1) Game.objective('Report to Kapitan Zieliński in the command tent', [0, 0, -27]);
+    else if (prog.mission === 1) Game.objective('Report to the Kapitan for your next mission', [0, 0, -27]);
     else Game.objective('Talk to Kapitan Zieliński', [0, 0, -27]);
     // ---- secrets: the MASA patch and the Saturn photo ----
     if (!Save.data.trophies.patch) {
@@ -197,18 +198,18 @@ Levels.camp1 = {
         [['Marek', "Grandmother's recipe. Don't tell the Kapitan the sausage is German.", COL.marek]]
       ][Math.min(i, 2)];
     }, { after: n => { if (n >= 2) Game.trophy('bigos'); } });
-    npcTalk(P.damian, 'Talk to Damian', [
-      [['Damian', "Radio's been weird all day. German military chatter. Loads of it. All coded.", COL.damian]],
-      [['Damian', "Kyiv's in its third month of siege. My cousin's still there. She says it's quiet some nights. Then it isn't.", COL.damian]],
-      [['Damian', 'Do you think they would actually invade? Like, actually actually?', COL.damian], ['Tony', 'Eat your soup, Damian.', COL.tony]]
+    npcTalk(P.damian, 'Talk to Szymon', [
+      [['Szymon', "Radio's been weird all day. German military chatter. Loads of it. All coded.", COL.damian]],
+      [['Szymon', "Kyiv's in its third month of siege. My cousin's still there. She says it's quiet some nights. Then it isn't.", COL.damian]],
+      [['Szymon', 'Do you think they would actually invade? Like, actually actually?', COL.damian], ['Tony', 'Eat your soup, Szymon.', COL.tony]]
     ]);
-    npcTalk(P.kuba, 'Talk to Kuba', afterM1 ? [
-      [['Kuba', "They just... drove in. Like it was a parade. Where was Warsaw? Where was anyone?", COL.kuba]],
-      [['Kuba', "If they come for Szczecin, I'm not running again, Tony. I swear.", COL.kuba]]
+    npcTalk(P.kuba, 'Talk to Bartek', afterM1 ? [
+      [['Bartek', "They just... drove in. Like it was a parade. Where was Warsaw? Where was anyone?", COL.kuba]],
+      [['Bartek', "If they come for Szczecin, I'm not running again, Tony. I swear.", COL.kuba]]
     ] : [
-      [['Kuba', "They say Müller's tanks are parked right on the border. Just sitting there. Engines warm.", COL.kuba]],
-      [['Kuba', "If it kicks off, I'm not dying in Szczecin. I'm dying somewhere nice. Sopot. On a beach.", COL.kuba]],
-      [['Kuba', "You ever think the government would just... leave us? If it came to it?", COL.kuba], ['Tony', 'No.', COL.tony], ['Kuba', 'Yeah. Me neither.', COL.kuba]]
+      [['Bartek', "They say Müller's tanks are parked right on the border. Just sitting there. Engines warm.", COL.kuba]],
+      [['Bartek', "If it kicks off, I'm not dying in Szczecin. I'm dying somewhere nice. Sopot. On a beach.", COL.kuba]],
+      [['Bartek', "You ever think the government would just... leave us? If it came to it?", COL.kuba], ['Tony', 'No.', COL.tony], ['Bartek', 'Yeah. Me neither.', COL.kuba]]
     ]);
     npcTalk(P.ola, 'Talk to Ola', [
       [['Ola', 'Range is open, Sergeant. Ten targets, twenty seconds. Use the table.', COL.ola]],
@@ -240,11 +241,21 @@ Levels.camp1 = {
     let talking = false;
     Game.addInteract({ pos: () => P.kapitan.headPos(), r: 4.6, wide: true, label: afterM1 ? 'Talk to the Kapitan' : 'Report to the Kapitan', use: async () => {
       if (talking) return; talking = true;
-      if (afterM1) {
-        await say('Kapitan', 'Was. You made it back. Good.', null, COL.kapitan);
-        await say('Kapitan', "Müller's columns will reach the harbour by morning. Get some sleep.", null, COL.kapitan);
-        await say('', 'Mission 2 — Harbour of Fire — is coming in the next update.', 4, '#f2c94c');
+      if (prog.mission >= 2) {
+        await say('Kapitan', 'The harbour is gone, Was. The old town is next.', null, COL.kapitan);
+        await say('', 'Mission 3 — The City Falls — is coming in the next update.', 4, '#f2c94c');
         talking = false; return;
+      }
+      if (afterM1) {
+        Game.marker = null; pl.locked = true;
+        await say('Kapitan', 'Was. You made it back. Good. Sit.', null, COL.kapitan);
+        await say('Kapitan', "Müller's columns are on the edge of the city. The last ferry to Ystad is loading at the port. Two thousand civilians.", null, COL.kapitan);
+        await say('Kapitan', 'Take your section to the harbour. Keep the road to that ferry open until it sails.', null, COL.kapitan);
+        await say('Tony', 'And after it sails?', null, COL.tony);
+        await say('Kapitan', 'Then we will see who is still standing.', null, COL.kapitan);
+        await Game.fade(1, 1);
+        Game.load('m2');
+        return;
       }
       Game.marker = null; pl.locked = true;
       await say('Kapitan', 'Was. Good. Sit.', null, COL.kapitan);

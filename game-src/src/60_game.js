@@ -84,7 +84,7 @@ const Game = {
   // ---------- level flow ----------
   load(id, cp = 0) {
     this.gen++; this.waits = []; this.interactables = []; this.targets = []; this.marker = null; this.objExtra = ''; this.cutscene = false; this.cam = null;
-    this.alertAll = false; this.walkOnly = false; this.noGrenades = false; this.flags = {}; this.letterbox = 0;
+    this.alertAll = false; this.walkOnly = false; this.noGrenades = false; this.flags = {}; this.letterbox = 0; this.canDismount = false;
     UI.clearMessages(); UI.setObjective(''); UI.objFlash = 0; UI.prompt = null;
     const L = Levels[id]; this.level = L; this.levelId = id; this.cp = cp;
     World.reset(L.env()); L.build(); World.build();

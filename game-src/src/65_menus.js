@@ -24,10 +24,10 @@ const Menus = {
   },
   missionSelect() {
     const p = Save.data.progress;
-    return { title: 'MISSION SELECT', sub: 'Replay anything you have unlocked. Trophies still count.', back: () => UI.openMenu(this.title()), items: [
+    return { title: 'MISSION SELECT', sub: 'Play any mission. Trophies still count.', back: () => UI.openMenu(this.title()), items: [
       { label: 'Act I — Szczecin Army Base (camp)', act: () => this.startCamp(false) },
       { label: '1. Border Watch', act: () => { UI.menu = null; Game.testActive = false; Game.load('m1'); } },
-      { label: p.mission >= 1 ? '2. Harbour of Fire' : '2. Harbour of Fire  (locked)', disabled: p.mission < 1, act: () => { UI.menu = null; Game.testActive = false; Game.load('m2'); } },
+      { label: '2. Harbour of Fire', act: () => { UI.menu = null; Game.testActive = false; Game.load('m2'); } },
       { label: '3. The City Falls  (next update)', disabled: true }
     ] };
   },

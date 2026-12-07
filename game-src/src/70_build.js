@@ -46,6 +46,25 @@ const B = {
     if (cover) World.deco(x - 1.3, 1.3, Math.min(a, b), x + 1.3, 3.0, Math.max(a, b), TILE.canvas, { scale: 2 });
     for (const zz of [-2.8, 0.6, 2.4]) for (const xx of [-1.15, 1.15]) World.deco(x + xx - 0.2, 0, z + zz * f - 0.5, x + xx + 0.2, 1.0, z + zz * f + 0.5, TILE.tyre);
   },
+  // a truck that can drive away: drawn every frame, with its own collision boxes
+  movingTruck(x, z, flip = false, cover = true) {
+    const f = flip ? -1 : 1, parts = [];
+    const add = (x0, y0, za, x1, y1, zb, tile, opt = {}) => parts.push({ x0, y0, z0: Math.min(za, zb), x1, y1, z1: Math.max(za, zb), tile, col: opt.col || [1, 1, 1], uv: opt.uv || [Math.max(1, (x1 - x0) / 2.4), Math.max(1, (y1 - y0) / 2.4)], emit: opt.emit || 0, solid: opt.solid !== false });
+    add(-1.2, 0.6, -3.6 * f, 1.2, 2.5, -1.6 * f, TILE.stencil);
+    add(-1.0, 1.6, -3.62 * f, 1.0, 2.3, -3.58 * f, TILE.window, { uv: [1, 1], solid: false });
+    add(-1.3, 0.6, -1.6 * f, 1.3, 1.3, 3.4 * f, TILE.helmet);
+    if (cover) { // canvas sides and roof, open at the back so you can see out
+      add(-1.3, 1.3, -1.6 * f, -1.26, 3.0, 3.4 * f, TILE.canvas, { solid: false, uv: [2, 1] }); add(1.26, 1.3, -1.6 * f, 1.3, 3.0, 3.4 * f, TILE.canvas, { solid: false, uv: [2, 1] });
+      add(-1.3, 2.96, -1.6 * f, 1.3, 3.0, 3.4 * f, TILE.canvas, { solid: false, uv: [2, 1] }); add(-1.3, 1.3, -1.62 * f, 1.3, 3.0, -1.58 * f, TILE.canvas, { solid: false, uv: [1, 1] });
+    }
+    for (const zz of [-2.8, 0.6, 2.4]) for (const xx of [-1.15, 1.15]) add(xx - 0.2, 0, zz * f - 0.5, xx + 0.2, 1.0, zz * f + 0.5, TILE.tyre, { uv: [1, 1], solid: false });
+    for (const dx of [-0.8, 0.8]) add(dx - 0.2, 1.0, -3.64 * f, dx + 0.2, 1.25, -3.6 * f, TILE.glow, { uv: [1, 1], emit: 1, solid: false });
+    const T = { x, z, parts, solids: [], draw() { const gl = GL.gl; for (const p of this.parts) { if (p.tile === TILE.canvas) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE); GL.box(M4.chain(M4.T(this.x + (p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2, this.z + (p.z0 + p.z1) / 2), M4.S(p.x1 - p.x0, p.y1 - p.y0, p.z1 - p.z0)), p.tile, p.col, p.uv, p.emit); } gl.enable(gl.CULL_FACE); },
+      sync() { let i = 0; for (const p of this.parts) if (p.solid) { const s = this.solids[i++]; s.min = [this.x + p.x0, p.y0, this.z + p.z0]; s.max = [this.x + p.x1, p.y1, this.z + p.z1]; } },
+      move(dx, dz) { this.x += dx; this.z += dz; this.sync(); } };
+    for (const p of parts) if (p.solid) { const sd = { min: [0, 0, 0], max: [0, 0, 0] }; T.solids.push(sd); World.solids.push(sd); }
+    T.sync(); World.dyn.push(T); return T;
+  },
   fence(x0, z0, x1, z1, h = 2.6) {
     const horiz = Math.abs(z1 - z0) < 0.01;
     if (horiz) World.box(Math.min(x0, x1), 0, z0 - 0.05, Math.max(x0, x1), h, z0 + 0.05, TILE.fence, { scale: 2, see: true });

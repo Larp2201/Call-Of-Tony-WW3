@@ -19,6 +19,10 @@ A gritty PS2-style first-person shooter for PC, Android and iPhone. You play Ser
 
 Coming next: Mission 3 (The City Falls).
 
+## Combat feel
+
+Weapon sway and strafe tilt, a camera kick that recovers after each shot, iron sights that line up when aiming, flying brass, layered gunshots with an echo, sliding (sprint, then crouch), a dip when you land, enemies who flinch when hit, die in different ways and leave blood, enemy grenades with a "Granate!" shout and an on-screen indicator, red kill markers, a compass strip with the objective on it, and a heartbeat with muffled sound when you're nearly dead (plus ringing ears after a close explosion).
+
 ## Test Mode
 
 On the start menu, **Test Mode** lets you jump straight to any mission and any checkpoint, including the camp before or after each mission. It has god mode, infinite ammo and grenades, game speed from 0.5x to 3x, fast dialogue, and an FPS and position readout. In a test run the pause menu also has jump to checkpoint, kill all enemies, teleport to objective, and quick toggles. Trophies, gold controllers and story progress are never saved in Test Mode.
@@ -35,7 +39,7 @@ Every push to `main` builds everything with GitHub Actions (about 10 minutes):
 
 ## Controls
 
-**PC:** WASD to move, mouse to look, left click to fire, right click to aim, Shift to sprint, C to crouch, Space to jump, R to reload, Q or 1/2 to swap weapons, G for a grenade, V for the knife, E to use or talk, Esc to pause. F11 toggles full screen.
+**PC:** WASD to move, mouse to look, left click to fire, right click to aim, Shift to sprint, C to crouch (C while sprinting slides), Space to jump, R to reload, Q or 1/2 to swap weapons, G for a grenade, V for the knife, E to use or talk, Esc to pause. F11 toggles full screen.
 
 **Controller:** left stick to move, right stick to look, RT to fire, LT to aim, A to jump, B to crouch, X to reload or use, Y to swap, RB for a grenade, L3 to sprint, Start to pause.
 

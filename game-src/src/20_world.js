@@ -131,7 +131,7 @@ const World = {
       const d = dist3(p, pl.center());
       this.shake = Math.max(this.shake, clamp(1.6 - d / (radius * 4), 0, 1.2) * big);
       if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], pl.eye())) pl.damage(dmg * (1 - d / radius) ** 1.3, p);
-      if (d < radius * 2.5) pl.deafen = Math.max(pl.deafen, 1 - d / (radius * 2.5));
+      if (d < radius * 2.5) { const lv = 1 - d / (radius * 2.5); if (lv > 0.45 && lv > pl.deafen + 0.2) Audio.tinnitus(lv); pl.deafen = Math.max(pl.deafen, lv); }
     }
     for (const a of this.actors) {
       if (a.dead) continue; const d = dist3(p, a.center());
@@ -187,6 +187,7 @@ const World = {
     gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-6, -24);
     for (const d of this.decals) {
       if (d.hole) { GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s)), TILE.black, [0.3, 0.3, 0.3]); }
+      else if (d.blood) GL.drawMesh(GL.meshes.head, M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2 * Math.min(1, (90 - d.life) * 0.6 + 0.3), 0.01, d.s * 1.6 * Math.min(1, (90 - d.life) * 0.6 + 0.3))), TILE.plain, [0.28, 0.02, 0.02]);
       else GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2, 0.02, d.s * 2)), TILE.black, [0.5, 0.5, 0.5], [1, 1], 0, 1);
     }
     gl0.disable(gl0.POLYGON_OFFSET_FILL);
@@ -212,7 +213,7 @@ const _parts = [];
 function drawHumanoid(h) {
   const L = h.look, yaw = h.yaw, sc = h.scale || 1, G = GL.meshes;
   const parts = _parts; parts.length = 0;
-  const base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.2 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw), M4.RX(-(h.fall || 0)), M4.S(sc));
+  const fk = (h.fall || 0) / (PI / 2), base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.15 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw + (h.deathSpin || 0) * fk), M4.RX(-(h.fall || 0) * (h.fallDir || 1)), M4.RZ((h.flinchT > 0 ? h.flinchT * 0.5 * (h.flinchDir || 1) : 0)), M4.S(sc));
   const add = (mesh, M, sx, sy, sz, tile, col) => parts.push([mesh, M, sx, sy, sz, tile, col || [1, 1, 1]]);
   const uni = L.uniform == null ? TILE.camo : L.uniform, uc = L.ucol || [1, 1, 1], skin = L.skinCol || [0.95, 0.85, 0.8];
   const cr = h.crouch ? 1 : 0, mv = h.moving ? 1 : 0, walk = h.walkPhase || 0, aim = h.aimPose || 0;
@@ -227,7 +228,7 @@ function drawHumanoid(h) {
     add(G.rbox, M4.chain(kn, M4.T(0, -0.43, -0.045)), 0.15, 0.11, 0.27, TILE.black);
   }
   // ---- body ----
-  const tor = M4.chain(base, M4.T(0, hipY, 0), M4.RX(cr * 0.25 + aim * 0.06));
+  const tor = M4.chain(base, M4.T(0, hipY, 0), M4.RX(cr * 0.25 + aim * 0.06 - (h.flinchT > 0 ? h.flinchT * 1.6 : 0)));
   add(G.rbox, M4.chain(tor, M4.T(0, 0.03, 0)), 0.34, 0.2, 0.22, uni, uc);
   add(G.torso, M4.chain(tor, M4.T(0, 0.33, 0)), 0.42, 0.5, 0.25, uni, uc);
   if (L.vest !== false) {

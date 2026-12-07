@@ -22,6 +22,7 @@ class Player {
     this.loadout = ['beryl', 'vis']; this.cur = 0; this.ammo = {}; this.swapT = 0; this.grenades = 2; this.deafen = 0;
     this.locked = false; this.armed = true; this.stepT = 0; this.hurtDir = []; this.kills = 0; this.headshots = 0; this.shots = 0; this.hits = 0;
     this.stamina = 1; this.noFire = false; this.lean = 0;
+    this.swayX = 0; this.swayY = 0; this.tilt = 0; this.camKick = 0; this.slideT = 0; this.slideV = [0, 0]; this.landDip = 0; this.wasGround = true; this.heartT = 0; this.muffleF = 20000;
     for (const w of this.loadout) this.giveWeapon(w, true);
   }
   giveWeapon(id, keep) { const W = WEAPONS[id]; this.ammo[id] = { mag: W.mag, res: W.reserve }; }
@@ -40,7 +41,7 @@ class Player {
   get W() { return WEAPONS[this.loadout[this.cur]]; }
   get A() { return this.ammo[this.loadout[this.cur]]; }
   height() { return lerp(1.75, 1.15, this.crouch); }
-  eye() { return [this.pos[0], this.pos[1] + this.height() - 0.12 - Math.abs(Math.sin(this.bob)) * 0.04, this.pos[2]]; }
+  eye() { return [this.pos[0], this.pos[1] + this.height() - 0.12 - Math.abs(Math.sin(this.bob)) * 0.04 - this.landDip, this.pos[2]]; }
   center() { return [this.pos[0], this.pos[1] + 0.9, this.pos[2]]; }
   damage(n, from) {
     if (this.dead || Game.god) return;
@@ -76,6 +77,15 @@ class Player {
         if (best) { this.yaw += angDiff(this.yaw, best.yaw) * dt * 4; this.pitch += (best.pitch - this.pitch) * dt * 4; }
       }
     }
+    // ---- weapon sway, strafe tilt, low-health sound ----
+    { const dyaw = angDiff(this.lastYaw == null ? this.yaw : this.lastYaw, this.yaw), dp = this.pitch - (this.lastPitch == null ? this.pitch : this.lastPitch);
+      this.lastYaw = this.yaw; this.lastPitch = this.pitch; const k = (1 - this.ads * 0.85) * clamp(dt * 9, 0, 1);
+      this.swayX += (clamp(dyaw * 1.6, -0.05, 0.05) * (1 - this.ads * 0.85) - this.swayX) * k * 1.5; this.swayY += (clamp(-dp * 1.6, -0.04, 0.04) * (1 - this.ads * 0.85) - this.swayY) * k * 1.5;
+      const rs = this.vel[0] * Math.cos(this.yaw) - this.vel[2] * Math.sin(this.yaw); this.tilt += (-rs * 0.006 - this.tilt) * clamp(dt * 8, 0, 1);
+      this.camKick *= Math.max(0, 1 - dt * 11); this.landDip *= Math.max(0, 1 - dt * 9);
+      if (this.hp < 40 && !this.dead) { this.heartT -= dt; if (this.heartT <= 0) { this.heartT = 0.55 + this.hp / 80; Audio.heartbeat(0.35 * (1 - this.hp / 40) + 0.1); } }
+      const mf = this.dead ? 600 : this.deafen > 0.3 ? 700 : this.hp < 35 ? 1400 : 20000;
+      if (Math.abs(mf - this.muffleF) > 10) { this.muffleF = mf; Audio.setMuffle(mf); } }
     // ---- move ----
     let fx = 0, fz = 0;
     if (ctl) {
@@ -88,7 +98,12 @@ class Player {
       M.heat = Math.max(0, M.heat - dt * (M.over ? 0.32 : 0.42)); if (M.over && M.heat < 0.3) M.over = false;
     }
     const fl = Math.hypot(fx, fz); if (fl > 1) { fx /= fl; fz /= fl; }
-    const wantCrouch = ctl && (I.key('KeyC') || I.key('ControlLeft') || this.crouchToggle);
+    if (ctl && I.hit('KeyC') && this.sprinting && this.ground && this.slideT <= 0) {
+      const sp = Math.max(7.5, Math.hypot(this.vel[0], this.vel[2]) * 1.35), d = Math.hypot(this.vel[0], this.vel[2]) || 1;
+      this.slideT = 0.75; this.slideV = [this.vel[0] / d * sp, this.vel[2] / d * sp]; Audio.noise(0.6, 700, 0.8, 0.25, 'lowpass'); this.crouchToggle = false;
+    }
+    if (this.slideT > 0) this.slideT -= dt;
+    const wantCrouch = ctl && (I.key('KeyC') || I.key('ControlLeft') || this.crouchToggle || this.slideT > 0);
     if (I.hit('KeyC') && (I.gp || I.touch)) this.crouchToggle = !this.crouchToggle;
     if (!wantCrouch && this.crouch > 0.5 && World.blocked([this.pos[0], this.pos[1] + 1.15, this.pos[2]], this.r, 0.6)) { /* stay crouched under things */ }
     else this.crouch = clamp(this.crouch + (wantCrouch ? 1 : -1) * dt * 6, 0, 1);
@@ -100,11 +115,15 @@ class Player {
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const tx = (-sy * fz + cy * fx) * speed, tz = (-cy * fz - sy * fx) * speed;
     const acc = this.ground ? 12 : 3;
-    this.vel[0] += (tx - this.vel[0]) * clamp(acc * dt, 0, 1); this.vel[2] += (tz - this.vel[2]) * clamp(acc * dt, 0, 1);
+    if (this.slideT > 0) { const k = Math.max(0.35, this.slideT / 0.75); this.vel[0] = this.slideV[0] * k; this.vel[2] = this.slideV[2] * k; }
+    else { this.vel[0] += (tx - this.vel[0]) * clamp(acc * dt, 0, 1); this.vel[2] += (tz - this.vel[2]) * clamp(acc * dt, 0, 1); }
+    const fallV = this.vel[1];
     this.vel[1] -= 18 * dt;
     if (ctl && (I.hit('Space')) && this.ground && this.crouch < 0.3) { this.vel[1] = 6; this.ground = false; }
     const r = this.mounted ? { ground: true } : World.moveBody(this.pos, this.vel, this.r, this.height(), dt);
     this.ground = r.ground;
+    if (this.ground && !this.wasGround && fallV < -5) { this.landDip = Math.min(0.14, -fallV * 0.012); Audio.step(null, false); Audio.noise(0.12, 300, 1, 0.2, 'lowpass'); }
+    this.wasGround = this.ground;
     const hs = Math.hypot(this.vel[0], this.vel[2]);
     if (this.ground && hs > 0.5) {
       this.bob += dt * hs * 1.9; this.stepT -= dt * hs;
@@ -178,7 +197,13 @@ class Player {
       if (i === 0 && Math.random() < 0.35) { const end = [e[0] + d[0] * res.t, e[1] + d[1] * res.t, e[2] + d[2] * res.t]; World.tracer([e[0] + d[0] * 1.2, e[1] - 0.12, e[2] + d[2] * 1.2], end); }
     }
     if (hitAny) { this.hits++; Audio.hit(); UI.hitMarker = 0.18; }
-    this.recoilP += W.recoil * lerp(1, 0.6, this.ads); this.pitch += W.recoil * 0.55 * lerp(1, 0.55, this.ads) * lerp(1, 0.7, this.crouch);
+    this.recoilP += W.recoil * lerp(1, 0.6, this.ads); this.pitch += W.recoil * 0.38 * lerp(1, 0.55, this.ads) * lerp(1, 0.7, this.crouch);
+    this.camKick += W.recoil * (W.mounted ? 0.6 : 1.3) * lerp(1, 0.7, this.ads); World.shake = Math.max(World.shake, W.kind === 'shotgun' ? 0.25 : 0.06);
+    if (!W.rocket) { // brass flying out of the ejection port
+      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw), f = dirOf(this.yaw, this.pitch);
+      World.fx.push({ p: [e[0] + rx * 0.16 + f[0] * 0.35, e[1] - 0.1, e[2] + rz * 0.16 + f[2] * 0.35], v: [rx * rand(2, 3.2) + f[0] * 0.5, rand(1.8, 3), rz * rand(2, 3.2) + f[2] * 0.5], life: 0.9, max: 0.9, size: 0.03, col: [1, 0.78, 0.35], tile: TILE.gold, grav: -12, emit: 0.4, solid: true });
+      if (Math.random() < 0.5) Audio.shell();
+    }
     this.yaw += rand(-1, 1) * W.recoil * 0.25;
   }
   // ---- first-person weapon model ----
@@ -190,8 +215,8 @@ class Player {
     const sprint = this.sprinting ? 1 : 0;
     const reloadDip = this.reloading > 0 ? Math.sin(clamp(1 - this.reloading / W.reload, 0, 1) * PI) : 0;
     const swapDip = this.swapT > 0 ? this.swapT / 0.45 : 0;
-    const x = lerp(W.pistol ? 0.12 : 0.13, 0, this.ads) + bobX, y = lerp(-0.13, W.pistol ? -0.085 : -0.075, this.ads) - bobY - reloadDip * 0.12 - swapDip * 0.3 - sprint * 0.03, z = lerp(-0.32, -0.25, this.ads) + this.kick * 0.035;
-    const base = M4.chain(M4.T(cam.x, cam.y, cam.z), M4.RY(cam.yaw), M4.RX(cam.pitch), M4.RZ(cam.roll || 0), M4.T(x, y, z),
+    const x = lerp(W.pistol ? 0.12 : 0.13, 0, this.ads) + bobX + this.swayX, y = lerp(-0.13, W.pistol ? -0.034 : -0.061, this.ads) - bobY - reloadDip * 0.12 - swapDip * 0.3 - sprint * 0.03 + this.swayY - this.landDip * 0.5, z = lerp(-0.32, -0.25, this.ads) + this.kick * 0.035;
+    const base = M4.chain(M4.T(cam.x, cam.y, cam.z), M4.RY(cam.yaw), M4.RX(cam.pitch - this.camKick * 0.6), M4.RZ((cam.roll || 0) + this.tilt * 2 + this.swayX * 1.5), M4.T(x, y, z),
       M4.RY(sprint * 0.7 + reloadDip * 0.3), M4.RX(this.kick * 0.06 - sprint * 0.35 + reloadDip * 0.5), M4.RZ(reloadDip * 0.5 + sprint * 0.3));
     const sleeve = this.look ? this.look.uniform : TILE.camo, sc = this.look && this.look.ucol || [1, 1, 1];
     const B = (px, py, pz, sx, sy, sz, tile, col = [1, 1, 1], uv = [1, 1]) => {

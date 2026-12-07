@@ -26,7 +26,8 @@ function buildM2() {
   W.deco(-110, 0.05, 14, 110, 0.07, 22, TILE.asphalt, { scale: 4, faces: { py: 1 } });
   // perimeter: a fence with the gate on the city side
   B.fence(-110, 60, -6, 60); B.fence(6, 60, 110, 60); B.fence(-110, Q, -110, 60); B.fence(110, Q, 110, 60);
-  W.wall(-111, 0, 60, 111, 20, 61); W.wall(-6, 0, 100, 6, 20, 101);
+  // invisible edges: the fence line has a gap for the gate; a corridor keeps Tony on the road outside it
+  W.wall(-111, 0, 60, -6, 20, 61); W.wall(6, 0, 60, 111, 20, 61); W.wall(-6, 0, 100, 6, 20, 101); W.wall(-7, 0, 60, -6, 20, 100); W.wall(6, 0, 60, 7, 20, 100);
   W.wall(-111, 0, Q, -110, 20, 130); W.wall(110, 0, Q, 111, 20, 130);
   B.lamp(-6, 6, 58, [1.2, 0.95, 0.7], 14); B.lamp(6, 6, 58, [1.2, 0.95, 0.7], 14);
   W.box(7, 0, 62, 11, 2.6, 66, TILE.plaster); W.deco(6.8, 2.6, 61.8, 11.2, 2.8, 66.2, TILE.roof);

@@ -6,24 +6,23 @@ const M1 = { farm: [21.6, 0, -20], truck: [2.5, 0, 42], checkpoint: [0, 0, -60],
 function buildM1() {
   const W = World;
   // ground on our side and the German side; river between
-  W.ground(-120, M1.bridgeZ0, 120, 90, TILE.grass, 0, 5, [0.85, 0.9, 0.85]);
+  W.ground(-120, M1.bridgeZ0, 120, 240, TILE.grass, 0, 5, [0.85, 0.9, 0.85]);
   W.ground(-120, -260, 120, M1.bridgeZ1, TILE.grass, 0, 5, [0.8, 0.85, 0.8]);
   W.box(-120, -3, M1.bridgeZ1, 120, -1.6, M1.bridgeZ0, TILE.mud, { scale: 3 }); // riverbed
   W.deco(-120, -0.9, M1.bridgeZ1, 120, -0.85, M1.bridgeZ0, TILE.water, { scale: 3, faces: { py: 1 }, col: [0.7, 0.8, 0.9] });
   W.box(-120, -1.6, M1.bridgeZ0 - 0.5, 120, 0, M1.bridgeZ0, TILE.mud, { scale: 2 }); W.box(-120, -1.6, M1.bridgeZ1, 120, 0, M1.bridgeZ1 + 0.5, TILE.mud, { scale: 2 });
   W.wall(-120, 0, M1.bridgeZ0 - 0.6, -4.2, 3, M1.bridgeZ0 - 0.4); W.wall(4.2, 0, M1.bridgeZ0 - 0.6, 120, 3, M1.bridgeZ0 - 0.4); // keep Tony out of the river
   // road
-  W.deco(-3.2, 0.05, M1.bridgeZ0, 3.2, 0.07, 75, TILE.asphalt, { scale: 4, faces: { py: 1 } });
-  W.deco(-0.08, 0.075, M1.bridgeZ0, 0.08, 0.085, 75, TILE.plain, { scale: 4, faces: { py: 1 }, col: [0.7, 0.68, 0.55] });
+  W.deco(-3.2, 0.05, M1.bridgeZ0, 3.2, 0.07, 240, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  W.deco(-0.08, 0.075, M1.bridgeZ0, 0.08, 0.085, 240, TILE.plain, { scale: 4, faces: { py: 1 }, col: [0.7, 0.68, 0.55] });
   W.deco(-3.2, 0.05, -260, 3.2, 0.07, M1.bridgeZ1, TILE.asphalt, { scale: 4, faces: { py: 1 } });
   // bridge
   W.box(-4, -0.6, M1.bridgeZ1 - 0.5, 4, 0.02, M1.bridgeZ0 + 0.5, TILE.concrete, { scale: 3 });
   W.box(-4.2, 0, M1.bridgeZ1, -3.9, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 }); W.box(3.9, 0, M1.bridgeZ1, 4.2, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 });
   for (const z of [-122, -129, -136]) W.deco(-3.6, -2.5, z - 0.6, 3.6, -0.6, z + 0.6, TILE.concrete);
   // the truck at the start
-  B.truck(M1.truck[0], M1.truck[2] + 2, true);
-  World.env.lights.push({ p: [M1.truck[0], 1.2, M1.truck[2] + 8], c: [1.2, 1.1, 0.85], r: 18 }); World.env.lights.push({ p: [M1.truck[0], 3, M1.truck[2] - 2], c: [0.5, 0.5, 0.45], r: 10 });
-  for (const dx of [-0.9, 0.9]) World.deco(M1.truck[0] + dx - 0.2, 0.9, M1.truck[2] + 5.6, M1.truck[0] + dx + 0.2, 1.15, M1.truck[2] + 5.66, TILE.glow, { unit: true });
+  M1.truckObj = B.movingTruck(M1.truck[0], M1.truck[2] + 2, true);
+  M1.truckLight = { p: [M1.truck[0], 1.2, M1.truck[2] + 8], c: [1.2, 1.1, 0.85], r: 18 }; World.env.lights.push(M1.truckLight); World.env.lights.push({ p: [M1.truck[0], 3, M1.truck[2] - 2], c: [0.5, 0.5, 0.45], r: 10 });
   // ---- checkpoint ----
   const cz = M1.checkpoint[2];
   W.box(6, 0, cz - 4, 11, 2.7, cz + 2, TILE.plaster, { scale: 2 }); W.deco(5.8, 2.7, cz - 4.2, 11.2, 2.95, cz + 2.2, TILE.roof, { top: TILE.roof });
@@ -62,6 +61,7 @@ function buildM1() {
     if (z < -84 && x > -42 && x < 16) continue; // keep the view from the tower to the bridge open
     World.tree(x, z, 7 + r() * 8);
   }
+  for (let i = 0; i < 70; i++) { const x = (r() < 0.5 ? -1 : 1) * (8 + r() * 50), z = 80 + r() * 150; World.tree(x, z, 7 + r() * 8); }
   for (let i = 0; i < 120; i++) { const x = (r() < 0.5 ? -1 : 1) * (12 + r() * 80), z = -150 - r() * 100; if (Math.abs(x) < 48 && z > -225) continue; World.tree(x, z, 7 + r() * 8); }
   // ground scatter: bushes
   for (let i = 0; i < 80; i++) { const x = (r() < 0.5 ? -1 : 1) * (5 + r() * 50), z = 70 - r() * 185; if (x > 12 && x < 40 && z > -34 && z < -6) continue; if (z < M1.bridgeZ0 + 2) continue; W.deco(x - 0.6, 0, z - 0.6, x + 0.6, 0.7 + r() * 0.5, z + 0.6, TILE.leaves, { col: [0.6, 0.7, 0.55] }); }
@@ -341,11 +341,11 @@ Levels.m1 = {
       for (const a of World.actors) if (a.team === 'enemy') a.dead = true;
       for (const s of squad) { s.follow = null; s.goal = null; }
       const zc = M1.truck[2] + 2;
-      marek.pos = [M1.truck[0] - 0.8, 1.3, zc + 0.6]; marek.yaw = -PI / 2; kuba.pos = [M1.truck[0] + 0.8, 1.3, zc - 0.6]; kuba.yaw = PI / 2; damian.pos = [M1.truck[0] + 0.8, 1.3, zc + 1.2]; damian.yaw = PI / 2;
+      marek.pos = [M1.truck[0] - 0.75, 1.3, zc - 0.6]; marek.yaw = -PI / 2; kuba.pos = [M1.truck[0] + 0.75, 1.3, zc - 1.1]; kuba.yaw = PI / 2; damian.pos = [M1.truck[0] + 0.75, 1.3, zc - 2.5]; damian.yaw = PI / 2;
       for (const s of squad) { s.crouch = true; s.aimPose = 0.2; s.muzzle = 0; s.moving = false; s.update = function (dt) { this.vel = [0, 0, 0]; this.muzzle = 0; }; }
-      const cam = { p: [M1.truck[0] - 0.5, 2.4, zc + 2.4], yaw: 0, pitch: -0.08, fov: 70 }; Game.cam = cam;
+      const cam = { p: [M1.truck[0] - 0.2, 2.25, zc + 1.2], yaw: 0, pitch: -0.1, fov: 72 }; Game.cam = cam;
       await Game.fade(0, 1.5);
-      const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.4 + Math.sin(this.t * 11) * 0.02; } };
+      const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; M1.truckObj.move(0, v); M1.truckLight.p[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.4 + Math.sin(this.t * 11) * 0.02; } };
       World.dyn.push(ride);
       (async () => { for (let i = 0; i < 10 && live(); i++) { await wait(rand(0.8, 1.6)); World.explode([rand(-25, 25), 0, cam.p[2] - rand(30, 70)], 6, 0, null, 1.2); } })();
       await say('Bartek', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);

@@ -59,6 +59,7 @@ const Game = {
     return { t: best, actor: null };
   },
   onKill(a, head) {
+    UI.killMarker = 0.4; Audio.kill();
     if (this.level && this.level.onKill) this.level.onKill(a, head);
   },
   // ---------- trophies & collectables ----------
@@ -89,7 +90,7 @@ const Game = {
     this.alertAll = false; this.walkOnly = false; this.noGrenades = false; this.flags = {}; this.letterbox = 0; this.canDismount = false;
     UI.clearMessages(); UI.setObjective(''); UI.objFlash = 0; UI.prompt = null;
     const L = Levels[id]; this.level = L; this.levelId = id; this.cp = cp;
-    World.reset(L.env()); L.build(); World.build();
+    World.reset(L.env()); L.build(); World.build(); Audio.setMuffle(20000); this.nextNade = 0;
     const sp = L.spawn(cp); World.player = new Player(sp[0], sp[1], sp[2], sp[3] || 0);
     World.player.look = L.playerLook ? L.playerLook() : LOOKS.tony(false);
     if (L.loadout) L.loadout(World.player);
@@ -155,8 +156,8 @@ const Game = {
     const deadRoll = this.state === 'dead' ? Math.min(1, this.deathT) : 0;
     return {
       x: e[0] + rand(-1, 1) * sh * 0.06, y: e[1] + rand(-1, 1) * sh * 0.06 - deadRoll * 1.2, z: e[2],
-      yaw: pl.yaw, pitch: pl.pitch + rand(-1, 1) * sh * 0.015, roll: Math.sin(pl.bob) * 0.006 + deadRoll * 0.8 + rand(-1, 1) * sh * 0.01,
-      fov: SET().fov * lerp(1, pl.W.adsFov, pl.ads) * (pl.sprinting ? 1.06 : 1)
+      yaw: pl.yaw + rand(-1, 1) * pl.camKick * 0.08, pitch: pl.pitch + pl.camKick + rand(-1, 1) * sh * 0.015, roll: Math.sin(pl.bob) * 0.006 + deadRoll * 0.8 + rand(-1, 1) * sh * 0.01 + pl.tilt + (pl.slideT > 0 ? 0.05 : 0),
+      fov: SET().fov * lerp(1, pl.W.adsFov, pl.ads) * (pl.sprinting ? 1.06 : 1) * (pl.slideT > 0 ? 1.08 : 1)
     };
   },
   render(dt) {

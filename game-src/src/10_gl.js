@@ -77,6 +77,7 @@ void main(){
   c *= vig;
   // CoD-style damage: red edges
   float edge = smoothstep(0.15, 0.75, length(q * vec2(1.2, 1.0)) * 1.4);
+  c = mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114))), uHurt * 0.55);
   c = mix(c, vec3(0.45, 0.0, 0.0), uHurt * edge * 0.85);
   c = mix(c, uFlash.rgb, uFlash.a);
   c *= 1.0 - uBlack;

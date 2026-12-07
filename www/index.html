@@ -81,7 +81,10 @@ const Audio = {
     try {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       this.ctx = new AC();
-      this.master = this.ctx.createGain(); this.master.connect(this.ctx.destination);
+      this.master = this.ctx.createGain();
+      this.muffle = this.ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
+      this.comp = this.ctx.createDynamicsCompressor(); this.comp.threshold.value = -14; this.comp.ratio.value = 4;
+      this.master.connect(this.muffle); this.muffle.connect(this.comp); this.comp.connect(this.ctx.destination);
       this.sfx = this.ctx.createGain(); this.sfx.connect(this.master);
       this.amb = this.ctx.createGain(); this.amb.connect(this.master);
       const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
@@ -106,11 +109,25 @@ const Audio = {
     o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + dur + 0.05);
   },
   shot(kind, pos) {
-    const k = { ar: [2400, 0.5, 0.18], smg: [3000, 0.42, 0.12], shotgun: [1500, 0.75, 0.3], pistol: [2800, 0.4, 0.14], enemy: [2000, 0.45, 0.18], tank: [300, 1, 1.4] }[kind] || [2400, 0.5, 0.18];
-    this.noise(k[2], k[0], 0.7, k[1], 'lowpass', pos);
-    this.tone(kind === 'tank' ? 60 : 140, k[2] * 0.9, k[1] * 0.8, 'triangle', -80, pos);
-    this.noise(k[2] * 2.5, 600, 0.5, k[1] * 0.18, 'bandpass', pos); // tail / echo
+    // layered: a sharp crack, a body, a low punch and a long outdoor echo
+    const k = { ar: [2600, 0.55, 0.16, 1], smg: [3200, 0.45, 0.11, 0.8], shotgun: [1600, 0.8, 0.28, 1.4], pistol: [3000, 0.42, 0.12, 0.7], lmg: [2400, 0.6, 0.17, 1.1], enemy: [2100, 0.5, 0.16, 0.9], tank: [300, 1, 1.4, 2] }[kind] || [2400, 0.5, 0.18, 1];
+    const p = rand(0.93, 1.07);
+    this.noise(0.035, 5200 * p, 0.8, k[1] * 0.9, 'highpass', pos, 0.5);                 // crack
+    this.noise(k[2], k[0] * p, 0.7, k[1], 'lowpass', pos);                               // body
+    this.tone(kind === 'tank' ? 55 : 95 * p, k[2] * 1.1, k[1] * 0.95 * k[3], 'sine', -55, pos); // punch
+    this.tone(kind === 'tank' ? 40 : 160 * p, 0.06, k[1] * 0.4, 'square', -90, pos);
+    this.noise(k[2] * 5, 520, 0.45, k[1] * 0.16 * k[3], 'bandpass', pos, 0.98);         // echo tail
   },
+  setMuffle(f) { if (this.muffle) this.muffle.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.08); },
+  heartbeat(vol) { this.tone(55, 0.12, vol, 'sine', -20); this.tone(50, 0.12, vol * 0.8, 'sine', -20, null, 0.16); },
+  tinnitus(level) {
+    if (!this.ctx || level < 0.1) return; const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.frequency.value = 3400 + rand(-200, 200); const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * level, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0005, t + 2.5 * level + 0.4);
+    o.connect(g); g.connect(this.comp || this.ctx.destination); o.start(t); o.stop(t + 3.2);
+  },
+  shell() { this.tone(rand(3200, 4200), 0.05, 0.035, 'triangle', 0, null, rand(0.25, 0.45)); },
+  kill() { this.tone(900, 0.06, 0.2, 'square', -400); this.noise(0.08, 300, 1, 0.25, 'lowpass'); },
   boom(pos, big = 1) { this.noise(1.6 * big, 380, 0.6, 0.9 * big, 'lowpass', pos, 0.95); this.tone(55, 1.1 * big, 0.9 * big, 'sine', -30, pos); this.noise(0.25, 3000, 0.5, 0.4 * big, 'lowpass', pos); },
   distantBoom() { this.noise(2.2, 160, 0.8, 0.35, 'lowpass', null, 0.97); this.tone(40, 1.6, 0.25, 'sine', -15); },
   click() { this.tone(1800, 0.03, 0.15, 'square'); },
@@ -274,6 +291,7 @@ void main(){
   c *= vig;
   // CoD-style damage: red edges
   float edge = smoothstep(0.15, 0.75, length(q * vec2(1.2, 1.0)) * 1.4);
+  c = mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114))), uHurt * 0.55);
   c = mix(c, vec3(0.45, 0.0, 0.0), uHurt * edge * 0.85);
   c = mix(c, uFlash.rgb, uFlash.a);
   c *= 1.0 - uBlack;
@@ -782,7 +800,7 @@ const World = {
       const d = dist3(p, pl.center());
       this.shake = Math.max(this.shake, clamp(1.6 - d / (radius * 4), 0, 1.2) * big);
       if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], pl.eye())) pl.damage(dmg * (1 - d / radius) ** 1.3, p);
-      if (d < radius * 2.5) pl.deafen = Math.max(pl.deafen, 1 - d / (radius * 2.5));
+      if (d < radius * 2.5) { const lv = 1 - d / (radius * 2.5); if (lv > 0.45 && lv > pl.deafen + 0.2) Audio.tinnitus(lv); pl.deafen = Math.max(pl.deafen, lv); }
     }
     for (const a of this.actors) {
       if (a.dead) continue; const d = dist3(p, a.center());
@@ -838,6 +856,7 @@ const World = {
     gl0.enable(gl0.POLYGON_OFFSET_FILL); gl0.polygonOffset(-6, -24);
     for (const d of this.decals) {
       if (d.hole) { GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s)), TILE.black, [0.3, 0.3, 0.3]); }
+      else if (d.blood) GL.drawMesh(GL.meshes.head, M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2 * Math.min(1, (90 - d.life) * 0.6 + 0.3), 0.01, d.s * 1.6 * Math.min(1, (90 - d.life) * 0.6 + 0.3))), TILE.plain, [0.28, 0.02, 0.02]);
       else GL.box(M4.chain(M4.T(d.p[0], d.p[1], d.p[2]), M4.S(d.s * 2, 0.02, d.s * 2)), TILE.black, [0.5, 0.5, 0.5], [1, 1], 0, 1);
     }
     gl0.disable(gl0.POLYGON_OFFSET_FILL);
@@ -863,7 +882,7 @@ const _parts = [];
 function drawHumanoid(h) {
   const L = h.look, yaw = h.yaw, sc = h.scale || 1, G = GL.meshes;
   const parts = _parts; parts.length = 0;
-  const base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.2 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw), M4.RX(-(h.fall || 0)), M4.S(sc));
+  const fk = (h.fall || 0) / (PI / 2), base = M4.chain(M4.T(h.pos[0], h.pos[1] + (h.deathT ? 0.15 * Math.min(1, h.deathT * 3) : 0), h.pos[2]), M4.RY(yaw + (h.deathSpin || 0) * fk), M4.RX(-(h.fall || 0) * (h.fallDir || 1)), M4.RZ((h.flinchT > 0 ? h.flinchT * 0.5 * (h.flinchDir || 1) : 0)), M4.S(sc));
   const add = (mesh, M, sx, sy, sz, tile, col) => parts.push([mesh, M, sx, sy, sz, tile, col || [1, 1, 1]]);
   const uni = L.uniform == null ? TILE.camo : L.uniform, uc = L.ucol || [1, 1, 1], skin = L.skinCol || [0.95, 0.85, 0.8];
   const cr = h.crouch ? 1 : 0, mv = h.moving ? 1 : 0, walk = h.walkPhase || 0, aim = h.aimPose || 0;
@@ -878,7 +897,7 @@ function drawHumanoid(h) {
     add(G.rbox, M4.chain(kn, M4.T(0, -0.43, -0.045)), 0.15, 0.11, 0.27, TILE.black);
   }
   // ---- body ----
-  const tor = M4.chain(base, M4.T(0, hipY, 0), M4.RX(cr * 0.25 + aim * 0.06));
+  const tor = M4.chain(base, M4.T(0, hipY, 0), M4.RX(cr * 0.25 + aim * 0.06 - (h.flinchT > 0 ? h.flinchT * 1.6 : 0)));
   add(G.rbox, M4.chain(tor, M4.T(0, 0.03, 0)), 0.34, 0.2, 0.22, uni, uc);
   add(G.torso, M4.chain(tor, M4.T(0, 0.33, 0)), 0.42, 0.5, 0.25, uni, uc);
   if (L.vest !== false) {
@@ -997,6 +1016,7 @@ class Player {
     this.loadout = ['beryl', 'vis']; this.cur = 0; this.ammo = {}; this.swapT = 0; this.grenades = 2; this.deafen = 0;
     this.locked = false; this.armed = true; this.stepT = 0; this.hurtDir = []; this.kills = 0; this.headshots = 0; this.shots = 0; this.hits = 0;
     this.stamina = 1; this.noFire = false; this.lean = 0;
+    this.swayX = 0; this.swayY = 0; this.tilt = 0; this.camKick = 0; this.slideT = 0; this.slideV = [0, 0]; this.landDip = 0; this.wasGround = true; this.heartT = 0; this.muffleF = 20000;
     for (const w of this.loadout) this.giveWeapon(w, true);
   }
   giveWeapon(id, keep) { const W = WEAPONS[id]; this.ammo[id] = { mag: W.mag, res: W.reserve }; }
@@ -1015,7 +1035,7 @@ class Player {
   get W() { return WEAPONS[this.loadout[this.cur]]; }
   get A() { return this.ammo[this.loadout[this.cur]]; }
   height() { return lerp(1.75, 1.15, this.crouch); }
-  eye() { return [this.pos[0], this.pos[1] + this.height() - 0.12 - Math.abs(Math.sin(this.bob)) * 0.04, this.pos[2]]; }
+  eye() { return [this.pos[0], this.pos[1] + this.height() - 0.12 - Math.abs(Math.sin(this.bob)) * 0.04 - this.landDip, this.pos[2]]; }
   center() { return [this.pos[0], this.pos[1] + 0.9, this.pos[2]]; }
   damage(n, from) {
     if (this.dead || Game.god) return;
@@ -1051,6 +1071,15 @@ class Player {
         if (best) { this.yaw += angDiff(this.yaw, best.yaw) * dt * 4; this.pitch += (best.pitch - this.pitch) * dt * 4; }
       }
     }
+    // ---- weapon sway, strafe tilt, low-health sound ----
+    { const dyaw = angDiff(this.lastYaw == null ? this.yaw : this.lastYaw, this.yaw), dp = this.pitch - (this.lastPitch == null ? this.pitch : this.lastPitch);
+      this.lastYaw = this.yaw; this.lastPitch = this.pitch; const k = (1 - this.ads * 0.85) * clamp(dt * 9, 0, 1);
+      this.swayX += (clamp(dyaw * 1.6, -0.05, 0.05) * (1 - this.ads * 0.85) - this.swayX) * k * 1.5; this.swayY += (clamp(-dp * 1.6, -0.04, 0.04) * (1 - this.ads * 0.85) - this.swayY) * k * 1.5;
+      const rs = this.vel[0] * Math.cos(this.yaw) - this.vel[2] * Math.sin(this.yaw); this.tilt += (-rs * 0.006 - this.tilt) * clamp(dt * 8, 0, 1);
+      this.camKick *= Math.max(0, 1 - dt * 11); this.landDip *= Math.max(0, 1 - dt * 9);
+      if (this.hp < 40 && !this.dead) { this.heartT -= dt; if (this.heartT <= 0) { this.heartT = 0.55 + this.hp / 80; Audio.heartbeat(0.35 * (1 - this.hp / 40) + 0.1); } }
+      const mf = this.dead ? 600 : this.deafen > 0.3 ? 700 : this.hp < 35 ? 1400 : 20000;
+      if (Math.abs(mf - this.muffleF) > 10) { this.muffleF = mf; Audio.setMuffle(mf); } }
     // ---- move ----
     let fx = 0, fz = 0;
     if (ctl) {
@@ -1063,7 +1092,12 @@ class Player {
       M.heat = Math.max(0, M.heat - dt * (M.over ? 0.32 : 0.42)); if (M.over && M.heat < 0.3) M.over = false;
     }
     const fl = Math.hypot(fx, fz); if (fl > 1) { fx /= fl; fz /= fl; }
-    const wantCrouch = ctl && (I.key('KeyC') || I.key('ControlLeft') || this.crouchToggle);
+    if (ctl && I.hit('KeyC') && this.sprinting && this.ground && this.slideT <= 0) {
+      const sp = Math.max(7.5, Math.hypot(this.vel[0], this.vel[2]) * 1.35), d = Math.hypot(this.vel[0], this.vel[2]) || 1;
+      this.slideT = 0.75; this.slideV = [this.vel[0] / d * sp, this.vel[2] / d * sp]; Audio.noise(0.6, 700, 0.8, 0.25, 'lowpass'); this.crouchToggle = false;
+    }
+    if (this.slideT > 0) this.slideT -= dt;
+    const wantCrouch = ctl && (I.key('KeyC') || I.key('ControlLeft') || this.crouchToggle || this.slideT > 0);
     if (I.hit('KeyC') && (I.gp || I.touch)) this.crouchToggle = !this.crouchToggle;
     if (!wantCrouch && this.crouch > 0.5 && World.blocked([this.pos[0], this.pos[1] + 1.15, this.pos[2]], this.r, 0.6)) { /* stay crouched under things */ }
     else this.crouch = clamp(this.crouch + (wantCrouch ? 1 : -1) * dt * 6, 0, 1);
@@ -1075,11 +1109,15 @@ class Player {
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const tx = (-sy * fz + cy * fx) * speed, tz = (-cy * fz - sy * fx) * speed;
     const acc = this.ground ? 12 : 3;
-    this.vel[0] += (tx - this.vel[0]) * clamp(acc * dt, 0, 1); this.vel[2] += (tz - this.vel[2]) * clamp(acc * dt, 0, 1);
+    if (this.slideT > 0) { const k = Math.max(0.35, this.slideT / 0.75); this.vel[0] = this.slideV[0] * k; this.vel[2] = this.slideV[2] * k; }
+    else { this.vel[0] += (tx - this.vel[0]) * clamp(acc * dt, 0, 1); this.vel[2] += (tz - this.vel[2]) * clamp(acc * dt, 0, 1); }
+    const fallV = this.vel[1];
     this.vel[1] -= 18 * dt;
     if (ctl && (I.hit('Space')) && this.ground && this.crouch < 0.3) { this.vel[1] = 6; this.ground = false; }
     const r = this.mounted ? { ground: true } : World.moveBody(this.pos, this.vel, this.r, this.height(), dt);
     this.ground = r.ground;
+    if (this.ground && !this.wasGround && fallV < -5) { this.landDip = Math.min(0.14, -fallV * 0.012); Audio.step(null, false); Audio.noise(0.12, 300, 1, 0.2, 'lowpass'); }
+    this.wasGround = this.ground;
     const hs = Math.hypot(this.vel[0], this.vel[2]);
     if (this.ground && hs > 0.5) {
       this.bob += dt * hs * 1.9; this.stepT -= dt * hs;
@@ -1153,7 +1191,13 @@ class Player {
       if (i === 0 && Math.random() < 0.35) { const end = [e[0] + d[0] * res.t, e[1] + d[1] * res.t, e[2] + d[2] * res.t]; World.tracer([e[0] + d[0] * 1.2, e[1] - 0.12, e[2] + d[2] * 1.2], end); }
     }
     if (hitAny) { this.hits++; Audio.hit(); UI.hitMarker = 0.18; }
-    this.recoilP += W.recoil * lerp(1, 0.6, this.ads); this.pitch += W.recoil * 0.55 * lerp(1, 0.55, this.ads) * lerp(1, 0.7, this.crouch);
+    this.recoilP += W.recoil * lerp(1, 0.6, this.ads); this.pitch += W.recoil * 0.38 * lerp(1, 0.55, this.ads) * lerp(1, 0.7, this.crouch);
+    this.camKick += W.recoil * (W.mounted ? 0.6 : 1.3) * lerp(1, 0.7, this.ads); World.shake = Math.max(World.shake, W.kind === 'shotgun' ? 0.25 : 0.06);
+    if (!W.rocket) { // brass flying out of the ejection port
+      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw), f = dirOf(this.yaw, this.pitch);
+      World.fx.push({ p: [e[0] + rx * 0.16 + f[0] * 0.35, e[1] - 0.1, e[2] + rz * 0.16 + f[2] * 0.35], v: [rx * rand(2, 3.2) + f[0] * 0.5, rand(1.8, 3), rz * rand(2, 3.2) + f[2] * 0.5], life: 0.9, max: 0.9, size: 0.03, col: [1, 0.78, 0.35], tile: TILE.gold, grav: -12, emit: 0.4, solid: true });
+      if (Math.random() < 0.5) Audio.shell();
+    }
     this.yaw += rand(-1, 1) * W.recoil * 0.25;
   }
   // ---- first-person weapon model ----
@@ -1165,8 +1209,8 @@ class Player {
     const sprint = this.sprinting ? 1 : 0;
     const reloadDip = this.reloading > 0 ? Math.sin(clamp(1 - this.reloading / W.reload, 0, 1) * PI) : 0;
     const swapDip = this.swapT > 0 ? this.swapT / 0.45 : 0;
-    const x = lerp(W.pistol ? 0.12 : 0.13, 0, this.ads) + bobX, y = lerp(-0.13, W.pistol ? -0.085 : -0.075, this.ads) - bobY - reloadDip * 0.12 - swapDip * 0.3 - sprint * 0.03, z = lerp(-0.32, -0.25, this.ads) + this.kick * 0.035;
-    const base = M4.chain(M4.T(cam.x, cam.y, cam.z), M4.RY(cam.yaw), M4.RX(cam.pitch), M4.RZ(cam.roll || 0), M4.T(x, y, z),
+    const x = lerp(W.pistol ? 0.12 : 0.13, 0, this.ads) + bobX + this.swayX, y = lerp(-0.13, W.pistol ? -0.034 : -0.061, this.ads) - bobY - reloadDip * 0.12 - swapDip * 0.3 - sprint * 0.03 + this.swayY - this.landDip * 0.5, z = lerp(-0.32, -0.25, this.ads) + this.kick * 0.035;
+    const base = M4.chain(M4.T(cam.x, cam.y, cam.z), M4.RY(cam.yaw), M4.RX(cam.pitch - this.camKick * 0.6), M4.RZ((cam.roll || 0) + this.tilt * 2 + this.swayX * 1.5), M4.T(x, y, z),
       M4.RY(sprint * 0.7 + reloadDip * 0.3), M4.RX(this.kick * 0.06 - sprint * 0.35 + reloadDip * 0.5), M4.RZ(reloadDip * 0.5 + sprint * 0.3));
     const sleeve = this.look ? this.look.uniform : TILE.camo, sc = this.look && this.look.ucol || [1, 1, 1];
     const B = (px, py, pz, sx, sy, sz, tile, col = [1, 1, 1], uv = [1, 1]) => {
@@ -1256,18 +1300,24 @@ class Soldier {
     if (this.dead || this.invuln) return;
     this.hp -= n; this.state = 'combat'; this.lastHitT = 0;
     if (from && this.team === 'enemy') { this.alertFrom = from; }
-    World.spark(this.headPos().map((v, i) => i === 1 ? v - (head ? 0 : 0.6) : v), 5, [0.5, 0.05, 0.05], 2.5, 0.06, 0.4, TILE.plain, -9);
+    const bp = this.headPos().map((v, i) => i === 1 ? v - (head ? 0 : 0.6) : v);
+    World.spark(bp, head ? 12 : 7, [0.55, 0.03, 0.03], 3, 0.07, 0.45, TILE.plain, -9);
+    World.fx.push({ p: bp, v: [0, 0.3, 0], life: 0.35, max: 0.35, size: head ? 0.5 : 0.35, col: [0.5, 0.02, 0.02], tile: TILE.plain, grav: 0, emit: 0.1, grow: 2.5, alpha: 0.7 });
+    if (this.hp > 0) { this.flinchT = 0.32; this.fireCd = Math.max(this.fireCd, 0.35); this.burst = 0; this.flinchDir = Math.random() < 0.5 ? -1 : 1; }
     if (this.hp <= 0) this.die(src, head);
   }
   die(src, head) {
     this.dead = true; this.moving = false; this.muzzle = 0;
+    this.fallDir = head || Math.random() < 0.6 ? 1 : -1; this.deathSpin = rand(-0.7, 0.7); this.deathSpeed = head ? 7 : rand(3.5, 5.5);
+    if (this.team === 'enemy') setTimeout(() => World.decals.push({ p: [this.pos[0] - Math.sin(this.yaw) * -0.9 * this.fallDir, this.pos[1] + 0.03, this.pos[2] - Math.cos(this.yaw) * -0.9 * this.fallDir], s: rand(0.5, 0.8), life: 90, blood: true }), 500);
     Audio.noise(0.3, 400, 1, 0.25, 'lowpass', this.pos);
     if (src === World.player) { World.player.kills++; Save.data.stats.kills++; if (head) { World.player.headshots++; Save.data.stats.headshots++; } Game.onKill(this, head); }
     if (this.onDeath) this.onDeath(this);
   }
   update(dt) {
     this.muzzle = Math.max(0, this.muzzle - dt * 12); this.talkT -= dt;
-    if (this.dead) { this.deathT += dt; this.fall = Math.min(PI / 2, this.fall + dt * 4.5); return; }
+    if (this.dead) { this.deathT += dt; this.fall = Math.min(PI / 2, this.fall + dt * (this.deathSpeed || 4.5)); return; }
+    if (this.flinchT > 0) this.flinchT -= dt;
     const pl = World.player; this.thinkT -= dt; this.fireCd -= dt; this.lastHitT = (this.lastHitT || 0) + dt;
     let mvx = 0, mvz = 0, wantYaw = null;
     if (this.team === 'npc') {
@@ -1299,6 +1349,7 @@ class Soldier {
     for (const o of World.actors) if (o !== this && !o.dead) { const dx = this.pos[0] - o.pos[0], dz = this.pos[2] - o.pos[2], d = Math.hypot(dx, dz); if (d < 0.7 && d > 0.001) { mvx += dx / d * 0.6; mvz += dz / d * 0.6; } }
     if (pl && this.team !== 'enemy') { const dx = this.pos[0] - pl.pos[0], dz = this.pos[2] - pl.pos[2], d = Math.hypot(dx, dz); if (d < 0.8 && d > 0.001) { mvx += dx / d; mvz += dz / d; } }
     const spd = (this.run ? 4.2 : 1.6) * this.speed * (this.crouch ? 0.5 : 1);
+    if (this.flinchT > 0) { mvx *= 0.1; mvz *= 0.1; }
     const ml = Math.hypot(mvx, mvz); if (ml > 1) { mvx /= ml; mvz /= ml; }
     this.vel[0] = mvx * spd; this.vel[2] = mvz * spd; this.vel[1] -= 18 * dt;
     const r = this.noclip ? (this.pos[0] += this.vel[0] * dt, this.pos[2] += this.vel[2] * dt, this.vel[1] = 0, { ground: true }) : World.moveBody(this.pos, this.vel, 0.28, 1.7, dt);
@@ -1331,6 +1382,11 @@ class Soldier {
     }
     if (Game.alertAll && this.team === 'enemy' && this.state !== 'combat') this.state = 'combat';
     const T = this.target;
+    if (T === pl && pl) { this.lastSeen = pl.pos.slice(); this.lastSeenT = World.time; }
+    if (this.team === 'enemy' && pl && !pl.dead && !Game.cutscene && !Game.noEnemyNades && this.lastSeen && World.time > (Game.nextNade || 0) && this.thinkT > 0.2) {
+      const d = dist2(this.lastSeen[0], this.lastSeen[2], this.pos[0], this.pos[2]), hidden = !T && World.time - this.lastSeenT < 8;
+      if (d > 7 && d < 26 && Math.random() < (hidden ? 0.08 : 0.012)) { this.throwNade(this.lastSeen); this.thinkT = 0.5; }
+    }
     if (!T || T.dead) {
       this.aimPose = lerp(this.aimPose, this.state === 'combat' ? 0.6 : 0.3, dt * 4);
       // in combat but no sight: advance toward Tony unless holding a position
@@ -1352,6 +1408,13 @@ class Soldier {
       this.burst--; this.fireCd = this.burst > 0 ? 0.11 : rand(0.7, 1.7);
       this.fireAt(T, tp, d);
     }
+  }
+  throwNade(at) {
+    const me = this.headPos(), tgt = [at[0] + rand(-1.5, 1.5), 0.1, at[2] + rand(-1.5, 1.5)];
+    const dx = tgt[0] - me[0], dz = tgt[2] - me[2], dy = tgt[1] - me[1], dd = Math.hypot(dx, dz), t = clamp(dd / 13, 0.9, 1.7);
+    World.grenades.push(new Grenade(me, [dx / t, (dy + 0.5 * 14 * t * t) / t, dz / t], this, 2.7));
+    Game.nextNade = World.time + rand(7, 13) / (0.6 + SET().difficulty * 0.25);
+    this.aimPose = 0; UI.callout(pick(['"Granate!"', '"Granate raus!"', '"Achtung, Granate!"']));
   }
   fireAt(T, tp, d) {
     const me = this.headPos(); me[1] -= 0.2;
@@ -1424,7 +1487,7 @@ const TIER_COL = { bronze: '#c8874a', silver: '#c8ccd4', gold: '#f0c540', platin
 
 const UI = {
   cv: null, g: null, W: 0, H: 0, s: 1, dpr: 1, mx: 0, my: 0, usingPad: false,
-  subs: [], hints: [], toasts: [], objective: '', objFlash: 0, prompt: null, hitMarker: 0, card: null, menu: null, buttons: [],
+  subs: [], hints: [], toasts: [], callouts: [], killMarker: 0, objective: '', objFlash: 0, prompt: null, hitMarker: 0, card: null, menu: null, buttons: [],
   init() { this.cv = document.getElementById('h'); this.g = this.cv.getContext('2d'); this.resize(); },
   resize() {
     this.dpr = Math.min(devicePixelRatio || 1, 2); this.W = innerWidth; this.H = innerHeight;
@@ -1440,6 +1503,7 @@ const UI = {
       this.subs.push(line); if (who && who !== '') Audio.radio();
     });
   },
+  callout(text) { this.callouts.push({ text, t: 0 }); if (this.callouts.length > 2) this.callouts.shift(); },
   hint(text, dur = 5) { this.hints = [{ text, t: 0, dur }]; },
   toast(text, sub, col = '#d8d2bc', dur = 3.2) { this.toasts.push({ text, sub, col, t: 0, dur }); },
   setObjective(text) { if (text && text !== this.objective) { this.objFlash = 3; Audio.ui(); } this.objective = text; },
@@ -1447,7 +1511,8 @@ const UI = {
     if (this.subs.length) { const s = this.subs[0]; s.t += dt; if (s.t >= s.dur) { this.subs.shift(); s.res(); if (this.subs.length && this.subs[0].who) Audio.radio(); } }
     for (const h of this.hints) h.t += dt; this.hints = this.hints.filter(h => h.t < h.dur);
     if (this.toasts.length) { this.toasts[0].t += dt; if (this.toasts[0].t > this.toasts[0].dur) this.toasts.shift(); }
-    this.objFlash = Math.max(0, this.objFlash - dt); this.hitMarker = Math.max(0, this.hitMarker - dt);
+    this.objFlash = Math.max(0, this.objFlash - dt); this.hitMarker = Math.max(0, this.hitMarker - dt); this.killMarker = Math.max(0, this.killMarker - dt);
+    for (const c of this.callouts) c.t += dt; this.callouts = this.callouts.filter(c => c.t < 1.8);
   },
   clearMessages() { for (const s of this.subs) s.res(); this.subs = []; this.hints = []; },
   // ---------- drawing helpers ----------
@@ -1476,7 +1541,8 @@ const UI = {
         g.fillRect(cx - sp - 10 * s, cy - 1 * s, 10 * s, 2 * s); g.fillRect(cx + sp, cy - 1 * s, 10 * s, 2 * s);
         g.fillRect(cx - 1 * s, cy - sp - 10 * s, 2 * s, 10 * s); g.fillRect(cx - 1 * s, cy + sp, 2 * s, 10 * s);
       } else if (pl.ads >= 0.5) { g.fillStyle = 'rgba(255,60,40,0.9)'; g.fillRect(cx - 1.5 * s, cy - 1.5 * s, 3 * s, 3 * s); }
-      if (this.hitMarker > 0) { g.strokeStyle = `rgba(255,255,255,${this.hitMarker / 0.18})`; g.lineWidth = 2 * s; const a = 6 * s, b = 13 * s; g.beginPath(); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + dx * a, cy + dy * a); g.lineTo(cx + dx * b, cy + dy * b); } g.stroke(); }
+      if (this.killMarker > 0) { g.strokeStyle = `rgba(255,40,30,${Math.min(1, this.killMarker / 0.25)})`; g.lineWidth = 3 * s; const a = 7 * s, b = 17 * s; g.beginPath(); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + dx * a, cy + dy * a); g.lineTo(cx + dx * b, cy + dy * b); } g.stroke(); }
+      else if (this.hitMarker > 0) { g.strokeStyle = `rgba(255,255,255,${this.hitMarker / 0.18})`; g.lineWidth = 2 * s; const a = 6 * s, b = 13 * s; g.beginPath(); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + dx * a, cy + dy * a); g.lineTo(cx + dx * b, cy + dy * b); } g.stroke(); }
       // damage direction
       for (const h of pl.hurtDir) {
         const a = angDiff(pl.yaw, h.a); g.save(); g.translate(cx, cy); g.rotate(-a); g.fillStyle = `rgba(200,20,10,${clamp(h.t, 0, 1) * 0.8})`;
@@ -1499,7 +1565,16 @@ const UI = {
       else if (A.mag === 0 && A.res === 0) this.text('NO AMMO', W / 2, H / 2 + 60 * s, this.font(16), '#ff5a3a', 'center');
       else if (A.mag <= W8.mag * 0.25) this.text(Input.touch ? 'TAP RELOAD' : UI.usingPad ? 'PRESS X TO RELOAD' : 'PRESS R TO RELOAD', W / 2, H / 2 + 60 * s, this.font(15), '#f2eedf', 'center');
       // grenade warning
-      for (const gr of World.grenades) { if (gr.owner !== pl && dist3(gr.p, pl.pos) < 7) { this.text('GRENADE!', W / 2, H / 2 - 70 * s, this.hfont(28), '#ff4a2a', 'center'); break; } }
+      // grenade indicator: an icon round the crosshair pointing at the grenade
+      for (const gr of World.grenades) {
+        if (gr.owner === pl) continue; const d = dist3(gr.p, pl.pos); if (d > 9) continue;
+        const a = angDiff(pl.yaw, Math.atan2(-(gr.p[0] - pl.pos[0]), -(gr.p[2] - pl.pos[2]))), R = 95 * s, ix = cx - Math.sin(a) * R, iy = cy - Math.cos(a) * R;
+        const pulse = 0.6 + 0.4 * Math.sin(World.time * 18);
+        g.fillStyle = `rgba(20,20,20,0.7)`; g.beginPath(); g.arc(ix, iy, 17 * s, 0, TAU); g.fill();
+        g.strokeStyle = `rgba(255,${d < 5 ? 40 : 160},40,${pulse})`; g.lineWidth = 3 * s; g.stroke();
+        g.fillStyle = '#c8c8a0'; g.beginPath(); g.arc(ix, iy + 2 * s, 7 * s, 0, TAU); g.fill(); g.fillRect(ix - 2 * s, iy - 9 * s, 4 * s, 5 * s);
+        g.save(); g.translate(ix, iy); g.rotate(-a); g.fillStyle = `rgba(255,80,40,${pulse})`; g.beginPath(); g.moveTo(0, -27 * s); g.lineTo(-7 * s, -19 * s); g.lineTo(7 * s, -19 * s); g.fill(); g.restore();
+      }
     }
     // objective marker
     if (Game.marker && pl && !cut && Game.state === 'play') {
@@ -1514,6 +1589,20 @@ const UI = {
       g.save(); g.translate(x, y); g.fillStyle = '#f2c94c'; g.strokeStyle = '#000'; g.lineWidth = 2 * s;
       g.beginPath(); const r = 9 * s * pulse; g.moveTo(0, -r); g.lineTo(r, 0); g.lineTo(0, r); g.lineTo(-r, 0); g.closePath(); g.fill(); g.stroke(); g.restore();
       this.text(`${d}m`, x, y + 20 * s, this.font(13), '#f2c94c', 'center');
+    }
+    // compass strip at the top, CoD campaign style
+    if (pl && !cut && Game.state === 'play') {
+      const cw = Math.min(420 * s, W * 0.5), cx0 = W / 2, cy0 = 22 * s, fovA = PI * 0.75;
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(cx0 - cw / 2, cy0 - 10 * s, cw, 22 * s);
+      const heading = -pl.yaw; // 0 = north
+      for (let deg = 0; deg < 360; deg += 15) {
+        const a = deg * PI / 180, da = angDiff(heading, a); if (Math.abs(da) > fovA / 2) continue;
+        const x = cx0 + da / (fovA / 2) * cw / 2, lab = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[deg];
+        if (lab) this.text(lab, x, cy0 + 1 * s, this.font(14), lab === 'N' ? '#f2c94c' : '#f2eedf', 'center'); else { g.fillStyle = 'rgba(240,235,215,0.6)'; g.fillRect(x - 1, cy0 - (deg % 45 ? 3 : 6) * s, 2, (deg % 45 ? 6 : 12) * s); }
+      }
+      if (Game.marker) { const p = Game.marker.p || Game.marker, a = Math.atan2(p[0] - pl.pos[0], -(p[2] - pl.pos[2])), da = angDiff(heading, a), x = cx0 + clamp(da / (fovA / 2), -1, 1) * cw / 2; g.fillStyle = '#f2c94c'; g.beginPath(); g.moveTo(x, cy0 + 10 * s); g.lineTo(x + 6 * s, cy0 + 16 * s); g.lineTo(x, cy0 + 22 * s); g.lineTo(x - 6 * s, cy0 + 16 * s); g.fill(); }
+      g.fillStyle = '#f2eedf'; g.fillRect(cx0 - 1, cy0 - 12 * s, 2, 5 * s);
+      this.callouts.forEach((c, i) => { g.globalAlpha = clamp(1.8 - c.t, 0, 1); this.text(c.text, W / 2, H * 0.3 + i * 26 * s, this.font(20, 'bold italic', 'Arial, sans-serif'), '#ff6a50', 'center'); g.globalAlpha = 1; });
     }
     // objective text
     if (this.objective && !cut && Game.state === 'play') {
@@ -1767,6 +1856,7 @@ const Game = {
     return { t: best, actor: null };
   },
   onKill(a, head) {
+    UI.killMarker = 0.4; Audio.kill();
     if (this.level && this.level.onKill) this.level.onKill(a, head);
   },
   // ---------- trophies & collectables ----------
@@ -1797,7 +1887,7 @@ const Game = {
     this.alertAll = false; this.walkOnly = false; this.noGrenades = false; this.flags = {}; this.letterbox = 0; this.canDismount = false;
     UI.clearMessages(); UI.setObjective(''); UI.objFlash = 0; UI.prompt = null;
     const L = Levels[id]; this.level = L; this.levelId = id; this.cp = cp;
-    World.reset(L.env()); L.build(); World.build();
+    World.reset(L.env()); L.build(); World.build(); Audio.setMuffle(20000); this.nextNade = 0;
     const sp = L.spawn(cp); World.player = new Player(sp[0], sp[1], sp[2], sp[3] || 0);
     World.player.look = L.playerLook ? L.playerLook() : LOOKS.tony(false);
     if (L.loadout) L.loadout(World.player);
@@ -1863,8 +1953,8 @@ const Game = {
     const deadRoll = this.state === 'dead' ? Math.min(1, this.deathT) : 0;
     return {
       x: e[0] + rand(-1, 1) * sh * 0.06, y: e[1] + rand(-1, 1) * sh * 0.06 - deadRoll * 1.2, z: e[2],
-      yaw: pl.yaw, pitch: pl.pitch + rand(-1, 1) * sh * 0.015, roll: Math.sin(pl.bob) * 0.006 + deadRoll * 0.8 + rand(-1, 1) * sh * 0.01,
-      fov: SET().fov * lerp(1, pl.W.adsFov, pl.ads) * (pl.sprinting ? 1.06 : 1)
+      yaw: pl.yaw + rand(-1, 1) * pl.camKick * 0.08, pitch: pl.pitch + pl.camKick + rand(-1, 1) * sh * 0.015, roll: Math.sin(pl.bob) * 0.006 + deadRoll * 0.8 + rand(-1, 1) * sh * 0.01 + pl.tilt + (pl.slideT > 0 ? 0.05 : 0),
+      fov: SET().fov * lerp(1, pl.W.adsFov, pl.ads) * (pl.sprinting ? 1.06 : 1) * (pl.slideT > 0 ? 1.08 : 1)
     };
   },
   render(dt) {
@@ -2126,6 +2216,25 @@ const B = {
     [a, b] = zc(-1.6, 3.4); World.box(x - 1.3, 0.6, Math.min(a, b), x + 1.3, 1.3, Math.max(a, b), TILE.helmet); // bed
     if (cover) World.deco(x - 1.3, 1.3, Math.min(a, b), x + 1.3, 3.0, Math.max(a, b), TILE.canvas, { scale: 2 });
     for (const zz of [-2.8, 0.6, 2.4]) for (const xx of [-1.15, 1.15]) World.deco(x + xx - 0.2, 0, z + zz * f - 0.5, x + xx + 0.2, 1.0, z + zz * f + 0.5, TILE.tyre);
+  },
+  // a truck that can drive away: drawn every frame, with its own collision boxes
+  movingTruck(x, z, flip = false, cover = true) {
+    const f = flip ? -1 : 1, parts = [];
+    const add = (x0, y0, za, x1, y1, zb, tile, opt = {}) => parts.push({ x0, y0, z0: Math.min(za, zb), x1, y1, z1: Math.max(za, zb), tile, col: opt.col || [1, 1, 1], uv: opt.uv || [Math.max(1, (x1 - x0) / 2.4), Math.max(1, (y1 - y0) / 2.4)], emit: opt.emit || 0, solid: opt.solid !== false });
+    add(-1.2, 0.6, -3.6 * f, 1.2, 2.5, -1.6 * f, TILE.stencil);
+    add(-1.0, 1.6, -3.62 * f, 1.0, 2.3, -3.58 * f, TILE.window, { uv: [1, 1], solid: false });
+    add(-1.3, 0.6, -1.6 * f, 1.3, 1.3, 3.4 * f, TILE.helmet);
+    if (cover) { // canvas sides and roof, open at the back so you can see out
+      add(-1.3, 1.3, -1.6 * f, -1.26, 3.0, 3.4 * f, TILE.canvas, { solid: false, uv: [2, 1] }); add(1.26, 1.3, -1.6 * f, 1.3, 3.0, 3.4 * f, TILE.canvas, { solid: false, uv: [2, 1] });
+      add(-1.3, 2.96, -1.6 * f, 1.3, 3.0, 3.4 * f, TILE.canvas, { solid: false, uv: [2, 1] }); add(-1.3, 1.3, -1.62 * f, 1.3, 3.0, -1.58 * f, TILE.canvas, { solid: false, uv: [1, 1] });
+    }
+    for (const zz of [-2.8, 0.6, 2.4]) for (const xx of [-1.15, 1.15]) add(xx - 0.2, 0, zz * f - 0.5, xx + 0.2, 1.0, zz * f + 0.5, TILE.tyre, { uv: [1, 1], solid: false });
+    for (const dx of [-0.8, 0.8]) add(dx - 0.2, 1.0, -3.64 * f, dx + 0.2, 1.25, -3.6 * f, TILE.glow, { uv: [1, 1], emit: 1, solid: false });
+    const T = { x, z, parts, solids: [], draw() { const gl = GL.gl; for (const p of this.parts) { if (p.tile === TILE.canvas) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE); GL.box(M4.chain(M4.T(this.x + (p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2, this.z + (p.z0 + p.z1) / 2), M4.S(p.x1 - p.x0, p.y1 - p.y0, p.z1 - p.z0)), p.tile, p.col, p.uv, p.emit); } gl.enable(gl.CULL_FACE); },
+      sync() { let i = 0; for (const p of this.parts) if (p.solid) { const s = this.solids[i++]; s.min = [this.x + p.x0, p.y0, this.z + p.z0]; s.max = [this.x + p.x1, p.y1, this.z + p.z1]; } },
+      move(dx, dz) { this.x += dx; this.z += dz; this.sync(); } };
+    for (const p of parts) if (p.solid) { const sd = { min: [0, 0, 0], max: [0, 0, 0] }; T.solids.push(sd); World.solids.push(sd); }
+    T.sync(); World.dyn.push(T); return T;
   },
   fence(x0, z0, x1, z1, h = 2.6) {
     const horiz = Math.abs(z1 - z0) < 0.01;
@@ -2477,24 +2586,23 @@ const M1 = { farm: [21.6, 0, -20], truck: [2.5, 0, 42], checkpoint: [0, 0, -60],
 function buildM1() {
   const W = World;
   // ground on our side and the German side; river between
-  W.ground(-120, M1.bridgeZ0, 120, 90, TILE.grass, 0, 5, [0.85, 0.9, 0.85]);
+  W.ground(-120, M1.bridgeZ0, 120, 240, TILE.grass, 0, 5, [0.85, 0.9, 0.85]);
   W.ground(-120, -260, 120, M1.bridgeZ1, TILE.grass, 0, 5, [0.8, 0.85, 0.8]);
   W.box(-120, -3, M1.bridgeZ1, 120, -1.6, M1.bridgeZ0, TILE.mud, { scale: 3 }); // riverbed
   W.deco(-120, -0.9, M1.bridgeZ1, 120, -0.85, M1.bridgeZ0, TILE.water, { scale: 3, faces: { py: 1 }, col: [0.7, 0.8, 0.9] });
   W.box(-120, -1.6, M1.bridgeZ0 - 0.5, 120, 0, M1.bridgeZ0, TILE.mud, { scale: 2 }); W.box(-120, -1.6, M1.bridgeZ1, 120, 0, M1.bridgeZ1 + 0.5, TILE.mud, { scale: 2 });
   W.wall(-120, 0, M1.bridgeZ0 - 0.6, -4.2, 3, M1.bridgeZ0 - 0.4); W.wall(4.2, 0, M1.bridgeZ0 - 0.6, 120, 3, M1.bridgeZ0 - 0.4); // keep Tony out of the river
   // road
-  W.deco(-3.2, 0.05, M1.bridgeZ0, 3.2, 0.07, 75, TILE.asphalt, { scale: 4, faces: { py: 1 } });
-  W.deco(-0.08, 0.075, M1.bridgeZ0, 0.08, 0.085, 75, TILE.plain, { scale: 4, faces: { py: 1 }, col: [0.7, 0.68, 0.55] });
+  W.deco(-3.2, 0.05, M1.bridgeZ0, 3.2, 0.07, 240, TILE.asphalt, { scale: 4, faces: { py: 1 } });
+  W.deco(-0.08, 0.075, M1.bridgeZ0, 0.08, 0.085, 240, TILE.plain, { scale: 4, faces: { py: 1 }, col: [0.7, 0.68, 0.55] });
   W.deco(-3.2, 0.05, -260, 3.2, 0.07, M1.bridgeZ1, TILE.asphalt, { scale: 4, faces: { py: 1 } });
   // bridge
   W.box(-4, -0.6, M1.bridgeZ1 - 0.5, 4, 0.02, M1.bridgeZ0 + 0.5, TILE.concrete, { scale: 3 });
   W.box(-4.2, 0, M1.bridgeZ1, -3.9, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 }); W.box(3.9, 0, M1.bridgeZ1, 4.2, 1.1, M1.bridgeZ0, TILE.metal, { scale: 2 });
   for (const z of [-122, -129, -136]) W.deco(-3.6, -2.5, z - 0.6, 3.6, -0.6, z + 0.6, TILE.concrete);
   // the truck at the start
-  B.truck(M1.truck[0], M1.truck[2] + 2, true);
-  World.env.lights.push({ p: [M1.truck[0], 1.2, M1.truck[2] + 8], c: [1.2, 1.1, 0.85], r: 18 }); World.env.lights.push({ p: [M1.truck[0], 3, M1.truck[2] - 2], c: [0.5, 0.5, 0.45], r: 10 });
-  for (const dx of [-0.9, 0.9]) World.deco(M1.truck[0] + dx - 0.2, 0.9, M1.truck[2] + 5.6, M1.truck[0] + dx + 0.2, 1.15, M1.truck[2] + 5.66, TILE.glow, { unit: true });
+  M1.truckObj = B.movingTruck(M1.truck[0], M1.truck[2] + 2, true);
+  M1.truckLight = { p: [M1.truck[0], 1.2, M1.truck[2] + 8], c: [1.2, 1.1, 0.85], r: 18 }; World.env.lights.push(M1.truckLight); World.env.lights.push({ p: [M1.truck[0], 3, M1.truck[2] - 2], c: [0.5, 0.5, 0.45], r: 10 });
   // ---- checkpoint ----
   const cz = M1.checkpoint[2];
   W.box(6, 0, cz - 4, 11, 2.7, cz + 2, TILE.plaster, { scale: 2 }); W.deco(5.8, 2.7, cz - 4.2, 11.2, 2.95, cz + 2.2, TILE.roof, { top: TILE.roof });
@@ -2533,6 +2641,7 @@ function buildM1() {
     if (z < -84 && x > -42 && x < 16) continue; // keep the view from the tower to the bridge open
     World.tree(x, z, 7 + r() * 8);
   }
+  for (let i = 0; i < 70; i++) { const x = (r() < 0.5 ? -1 : 1) * (8 + r() * 50), z = 80 + r() * 150; World.tree(x, z, 7 + r() * 8); }
   for (let i = 0; i < 120; i++) { const x = (r() < 0.5 ? -1 : 1) * (12 + r() * 80), z = -150 - r() * 100; if (Math.abs(x) < 48 && z > -225) continue; World.tree(x, z, 7 + r() * 8); }
   // ground scatter: bushes
   for (let i = 0; i < 80; i++) { const x = (r() < 0.5 ? -1 : 1) * (5 + r() * 50), z = 70 - r() * 185; if (x > 12 && x < 40 && z > -34 && z < -6) continue; if (z < M1.bridgeZ0 + 2) continue; W.deco(x - 0.6, 0, z - 0.6, x + 0.6, 0.7 + r() * 0.5, z + 0.6, TILE.leaves, { col: [0.6, 0.7, 0.55] }); }
@@ -2812,11 +2921,11 @@ Levels.m1 = {
       for (const a of World.actors) if (a.team === 'enemy') a.dead = true;
       for (const s of squad) { s.follow = null; s.goal = null; }
       const zc = M1.truck[2] + 2;
-      marek.pos = [M1.truck[0] - 0.8, 1.3, zc + 0.6]; marek.yaw = -PI / 2; kuba.pos = [M1.truck[0] + 0.8, 1.3, zc - 0.6]; kuba.yaw = PI / 2; damian.pos = [M1.truck[0] + 0.8, 1.3, zc + 1.2]; damian.yaw = PI / 2;
+      marek.pos = [M1.truck[0] - 0.75, 1.3, zc - 0.6]; marek.yaw = -PI / 2; kuba.pos = [M1.truck[0] + 0.75, 1.3, zc - 1.1]; kuba.yaw = PI / 2; damian.pos = [M1.truck[0] + 0.75, 1.3, zc - 2.5]; damian.yaw = PI / 2;
       for (const s of squad) { s.crouch = true; s.aimPose = 0.2; s.muzzle = 0; s.moving = false; s.update = function (dt) { this.vel = [0, 0, 0]; this.muzzle = 0; }; }
-      const cam = { p: [M1.truck[0] - 0.5, 2.4, zc + 2.4], yaw: 0, pitch: -0.08, fov: 70 }; Game.cam = cam;
+      const cam = { p: [M1.truck[0] - 0.2, 2.25, zc + 1.2], yaw: 0, pitch: -0.1, fov: 72 }; Game.cam = cam;
       await Game.fade(0, 1.5);
-      const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.4 + Math.sin(this.t * 11) * 0.02; } };
+      const ride = { t: 0, update(dt) { this.t += dt; const v = Math.min(this.t * 2, 9) * dt; cam.p[2] += v; for (const s of squad) s.pos[2] += v; M1.truckObj.move(0, v); M1.truckLight.p[2] += v; cam.roll = Math.sin(this.t * 7) * 0.01; cam.p[1] = 2.4 + Math.sin(this.t * 11) * 0.02; } };
       World.dyn.push(ride);
       (async () => { for (let i = 0; i < 10 && live(); i++) { await wait(rand(0.8, 1.6)); World.explode([rand(-25, 25), 0, cam.p[2] - rand(30, 70)], 6, 0, null, 1.2); } })();
       await say('Bartek', 'The checkpoint... the tower. Ola was in the tower. OLA!', 3, COL.kuba);
@@ -2864,7 +2973,8 @@ function buildM2() {
   W.deco(-110, 0.05, 14, 110, 0.07, 22, TILE.asphalt, { scale: 4, faces: { py: 1 } });
   // perimeter: a fence with the gate on the city side
   B.fence(-110, 60, -6, 60); B.fence(6, 60, 110, 60); B.fence(-110, Q, -110, 60); B.fence(110, Q, 110, 60);
-  W.wall(-111, 0, 60, 111, 20, 61); W.wall(-6, 0, 100, 6, 20, 101);
+  // invisible edges: the fence line has a gap for the gate; a corridor keeps Tony on the road outside it
+  W.wall(-111, 0, 60, -6, 20, 61); W.wall(6, 0, 60, 111, 20, 61); W.wall(-6, 0, 100, 6, 20, 101); W.wall(-7, 0, 60, -6, 20, 100); W.wall(6, 0, 60, 7, 20, 100);
   W.wall(-111, 0, Q, -110, 20, 130); W.wall(110, 0, Q, 111, 20, 130);
   B.lamp(-6, 6, 58, [1.2, 0.95, 0.7], 14); B.lamp(6, 6, 58, [1.2, 0.95, 0.7], 14);
   W.box(7, 0, 62, 11, 2.6, 66, TILE.plaster); W.deco(6.8, 2.6, 61.8, 11.2, 2.8, 66.2, TILE.roof);

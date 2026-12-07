@@ -60,7 +60,10 @@ const Audio = {
     try {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       this.ctx = new AC();
-      this.master = this.ctx.createGain(); this.master.connect(this.ctx.destination);
+      this.master = this.ctx.createGain();
+      this.muffle = this.ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
+      this.comp = this.ctx.createDynamicsCompressor(); this.comp.threshold.value = -14; this.comp.ratio.value = 4;
+      this.master.connect(this.muffle); this.muffle.connect(this.comp); this.comp.connect(this.ctx.destination);
       this.sfx = this.ctx.createGain(); this.sfx.connect(this.master);
       this.amb = this.ctx.createGain(); this.amb.connect(this.master);
       const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
@@ -85,11 +88,25 @@ const Audio = {
     o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + dur + 0.05);
   },
   shot(kind, pos) {
-    const k = { ar: [2400, 0.5, 0.18], smg: [3000, 0.42, 0.12], shotgun: [1500, 0.75, 0.3], pistol: [2800, 0.4, 0.14], enemy: [2000, 0.45, 0.18], tank: [300, 1, 1.4] }[kind] || [2400, 0.5, 0.18];
-    this.noise(k[2], k[0], 0.7, k[1], 'lowpass', pos);
-    this.tone(kind === 'tank' ? 60 : 140, k[2] * 0.9, k[1] * 0.8, 'triangle', -80, pos);
-    this.noise(k[2] * 2.5, 600, 0.5, k[1] * 0.18, 'bandpass', pos); // tail / echo
+    // layered: a sharp crack, a body, a low punch and a long outdoor echo
+    const k = { ar: [2600, 0.55, 0.16, 1], smg: [3200, 0.45, 0.11, 0.8], shotgun: [1600, 0.8, 0.28, 1.4], pistol: [3000, 0.42, 0.12, 0.7], lmg: [2400, 0.6, 0.17, 1.1], enemy: [2100, 0.5, 0.16, 0.9], tank: [300, 1, 1.4, 2] }[kind] || [2400, 0.5, 0.18, 1];
+    const p = rand(0.93, 1.07);
+    this.noise(0.035, 5200 * p, 0.8, k[1] * 0.9, 'highpass', pos, 0.5);                 // crack
+    this.noise(k[2], k[0] * p, 0.7, k[1], 'lowpass', pos);                               // body
+    this.tone(kind === 'tank' ? 55 : 95 * p, k[2] * 1.1, k[1] * 0.95 * k[3], 'sine', -55, pos); // punch
+    this.tone(kind === 'tank' ? 40 : 160 * p, 0.06, k[1] * 0.4, 'square', -90, pos);
+    this.noise(k[2] * 5, 520, 0.45, k[1] * 0.16 * k[3], 'bandpass', pos, 0.98);         // echo tail
   },
+  setMuffle(f) { if (this.muffle) this.muffle.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.08); },
+  heartbeat(vol) { this.tone(55, 0.12, vol, 'sine', -20); this.tone(50, 0.12, vol * 0.8, 'sine', -20, null, 0.16); },
+  tinnitus(level) {
+    if (!this.ctx || level < 0.1) return; const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.frequency.value = 3400 + rand(-200, 200); const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * level, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0005, t + 2.5 * level + 0.4);
+    o.connect(g); g.connect(this.comp || this.ctx.destination); o.start(t); o.stop(t + 3.2);
+  },
+  shell() { this.tone(rand(3200, 4200), 0.05, 0.035, 'triangle', 0, null, rand(0.25, 0.45)); },
+  kill() { this.tone(900, 0.06, 0.2, 'square', -400); this.noise(0.08, 300, 1, 0.25, 'lowpass'); },
   boom(pos, big = 1) { this.noise(1.6 * big, 380, 0.6, 0.9 * big, 'lowpass', pos, 0.95); this.tone(55, 1.1 * big, 0.9 * big, 'sine', -30, pos); this.noise(0.25, 3000, 0.5, 0.4 * big, 'lowpass', pos); },
   distantBoom() { this.noise(2.2, 160, 0.8, 0.35, 'lowpass', null, 0.97); this.tone(40, 1.6, 0.25, 'sine', -15); },
   click() { this.tone(1800, 0.03, 0.15, 'square'); },

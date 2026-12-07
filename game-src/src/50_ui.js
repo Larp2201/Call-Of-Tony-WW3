@@ -21,7 +21,7 @@ const TIER_COL = { bronze: '#c8874a', silver: '#c8ccd4', gold: '#f0c540', platin
 
 const UI = {
   cv: null, g: null, W: 0, H: 0, s: 1, dpr: 1, mx: 0, my: 0, usingPad: false,
-  subs: [], hints: [], toasts: [], objective: '', objFlash: 0, prompt: null, hitMarker: 0, card: null, menu: null, buttons: [],
+  subs: [], hints: [], toasts: [], callouts: [], killMarker: 0, objective: '', objFlash: 0, prompt: null, hitMarker: 0, card: null, menu: null, buttons: [],
   init() { this.cv = document.getElementById('h'); this.g = this.cv.getContext('2d'); this.resize(); },
   resize() {
     this.dpr = Math.min(devicePixelRatio || 1, 2); this.W = innerWidth; this.H = innerHeight;
@@ -37,6 +37,7 @@ const UI = {
       this.subs.push(line); if (who && who !== '') Audio.radio();
     });
   },
+  callout(text) { this.callouts.push({ text, t: 0 }); if (this.callouts.length > 2) this.callouts.shift(); },
   hint(text, dur = 5) { this.hints = [{ text, t: 0, dur }]; },
   toast(text, sub, col = '#d8d2bc', dur = 3.2) { this.toasts.push({ text, sub, col, t: 0, dur }); },
   setObjective(text) { if (text && text !== this.objective) { this.objFlash = 3; Audio.ui(); } this.objective = text; },
@@ -44,7 +45,8 @@ const UI = {
     if (this.subs.length) { const s = this.subs[0]; s.t += dt; if (s.t >= s.dur) { this.subs.shift(); s.res(); if (this.subs.length && this.subs[0].who) Audio.radio(); } }
     for (const h of this.hints) h.t += dt; this.hints = this.hints.filter(h => h.t < h.dur);
     if (this.toasts.length) { this.toasts[0].t += dt; if (this.toasts[0].t > this.toasts[0].dur) this.toasts.shift(); }
-    this.objFlash = Math.max(0, this.objFlash - dt); this.hitMarker = Math.max(0, this.hitMarker - dt);
+    this.objFlash = Math.max(0, this.objFlash - dt); this.hitMarker = Math.max(0, this.hitMarker - dt); this.killMarker = Math.max(0, this.killMarker - dt);
+    for (const c of this.callouts) c.t += dt; this.callouts = this.callouts.filter(c => c.t < 1.8);
   },
   clearMessages() { for (const s of this.subs) s.res(); this.subs = []; this.hints = []; },
   // ---------- drawing helpers ----------
@@ -73,7 +75,8 @@ const UI = {
         g.fillRect(cx - sp - 10 * s, cy - 1 * s, 10 * s, 2 * s); g.fillRect(cx + sp, cy - 1 * s, 10 * s, 2 * s);
         g.fillRect(cx - 1 * s, cy - sp - 10 * s, 2 * s, 10 * s); g.fillRect(cx - 1 * s, cy + sp, 2 * s, 10 * s);
       } else if (pl.ads >= 0.5) { g.fillStyle = 'rgba(255,60,40,0.9)'; g.fillRect(cx - 1.5 * s, cy - 1.5 * s, 3 * s, 3 * s); }
-      if (this.hitMarker > 0) { g.strokeStyle = `rgba(255,255,255,${this.hitMarker / 0.18})`; g.lineWidth = 2 * s; const a = 6 * s, b = 13 * s; g.beginPath(); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + dx * a, cy + dy * a); g.lineTo(cx + dx * b, cy + dy * b); } g.stroke(); }
+      if (this.killMarker > 0) { g.strokeStyle = `rgba(255,40,30,${Math.min(1, this.killMarker / 0.25)})`; g.lineWidth = 3 * s; const a = 7 * s, b = 17 * s; g.beginPath(); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + dx * a, cy + dy * a); g.lineTo(cx + dx * b, cy + dy * b); } g.stroke(); }
+      else if (this.hitMarker > 0) { g.strokeStyle = `rgba(255,255,255,${this.hitMarker / 0.18})`; g.lineWidth = 2 * s; const a = 6 * s, b = 13 * s; g.beginPath(); for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + dx * a, cy + dy * a); g.lineTo(cx + dx * b, cy + dy * b); } g.stroke(); }
       // damage direction
       for (const h of pl.hurtDir) {
         const a = angDiff(pl.yaw, h.a); g.save(); g.translate(cx, cy); g.rotate(-a); g.fillStyle = `rgba(200,20,10,${clamp(h.t, 0, 1) * 0.8})`;
@@ -96,7 +99,16 @@ const UI = {
       else if (A.mag === 0 && A.res === 0) this.text('NO AMMO', W / 2, H / 2 + 60 * s, this.font(16), '#ff5a3a', 'center');
       else if (A.mag <= W8.mag * 0.25) this.text(Input.touch ? 'TAP RELOAD' : UI.usingPad ? 'PRESS X TO RELOAD' : 'PRESS R TO RELOAD', W / 2, H / 2 + 60 * s, this.font(15), '#f2eedf', 'center');
       // grenade warning
-      for (const gr of World.grenades) { if (gr.owner !== pl && dist3(gr.p, pl.pos) < 7) { this.text('GRENADE!', W / 2, H / 2 - 70 * s, this.hfont(28), '#ff4a2a', 'center'); break; } }
+      // grenade indicator: an icon round the crosshair pointing at the grenade
+      for (const gr of World.grenades) {
+        if (gr.owner === pl) continue; const d = dist3(gr.p, pl.pos); if (d > 9) continue;
+        const a = angDiff(pl.yaw, Math.atan2(-(gr.p[0] - pl.pos[0]), -(gr.p[2] - pl.pos[2]))), R = 95 * s, ix = cx - Math.sin(a) * R, iy = cy - Math.cos(a) * R;
+        const pulse = 0.6 + 0.4 * Math.sin(World.time * 18);
+        g.fillStyle = `rgba(20,20,20,0.7)`; g.beginPath(); g.arc(ix, iy, 17 * s, 0, TAU); g.fill();
+        g.strokeStyle = `rgba(255,${d < 5 ? 40 : 160},40,${pulse})`; g.lineWidth = 3 * s; g.stroke();
+        g.fillStyle = '#c8c8a0'; g.beginPath(); g.arc(ix, iy + 2 * s, 7 * s, 0, TAU); g.fill(); g.fillRect(ix - 2 * s, iy - 9 * s, 4 * s, 5 * s);
+        g.save(); g.translate(ix, iy); g.rotate(-a); g.fillStyle = `rgba(255,80,40,${pulse})`; g.beginPath(); g.moveTo(0, -27 * s); g.lineTo(-7 * s, -19 * s); g.lineTo(7 * s, -19 * s); g.fill(); g.restore();
+      }
     }
     // objective marker
     if (Game.marker && pl && !cut && Game.state === 'play') {
@@ -111,6 +123,20 @@ const UI = {
       g.save(); g.translate(x, y); g.fillStyle = '#f2c94c'; g.strokeStyle = '#000'; g.lineWidth = 2 * s;
       g.beginPath(); const r = 9 * s * pulse; g.moveTo(0, -r); g.lineTo(r, 0); g.lineTo(0, r); g.lineTo(-r, 0); g.closePath(); g.fill(); g.stroke(); g.restore();
       this.text(`${d}m`, x, y + 20 * s, this.font(13), '#f2c94c', 'center');
+    }
+    // compass strip at the top, CoD campaign style
+    if (pl && !cut && Game.state === 'play') {
+      const cw = Math.min(420 * s, W * 0.5), cx0 = W / 2, cy0 = 22 * s, fovA = PI * 0.75;
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(cx0 - cw / 2, cy0 - 10 * s, cw, 22 * s);
+      const heading = -pl.yaw; // 0 = north
+      for (let deg = 0; deg < 360; deg += 15) {
+        const a = deg * PI / 180, da = angDiff(heading, a); if (Math.abs(da) > fovA / 2) continue;
+        const x = cx0 + da / (fovA / 2) * cw / 2, lab = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[deg];
+        if (lab) this.text(lab, x, cy0 + 1 * s, this.font(14), lab === 'N' ? '#f2c94c' : '#f2eedf', 'center'); else { g.fillStyle = 'rgba(240,235,215,0.6)'; g.fillRect(x - 1, cy0 - (deg % 45 ? 3 : 6) * s, 2, (deg % 45 ? 6 : 12) * s); }
+      }
+      if (Game.marker) { const p = Game.marker.p || Game.marker, a = Math.atan2(p[0] - pl.pos[0], -(p[2] - pl.pos[2])), da = angDiff(heading, a), x = cx0 + clamp(da / (fovA / 2), -1, 1) * cw / 2; g.fillStyle = '#f2c94c'; g.beginPath(); g.moveTo(x, cy0 + 10 * s); g.lineTo(x + 6 * s, cy0 + 16 * s); g.lineTo(x, cy0 + 22 * s); g.lineTo(x - 6 * s, cy0 + 16 * s); g.fill(); }
+      g.fillStyle = '#f2eedf'; g.fillRect(cx0 - 1, cy0 - 12 * s, 2, 5 * s);
+      this.callouts.forEach((c, i) => { g.globalAlpha = clamp(1.8 - c.t, 0, 1); this.text(c.text, W / 2, H * 0.3 + i * 26 * s, this.font(20, 'bold italic', 'Arial, sans-serif'), '#ff6a50', 'center'); g.globalAlpha = 1; });
     }
     // objective text
     if (this.objective && !cut && Game.state === 'play') {

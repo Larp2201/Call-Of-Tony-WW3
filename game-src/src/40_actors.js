@@ -27,18 +27,24 @@ class Soldier {
     if (this.dead || this.invuln) return;
     this.hp -= n; this.state = 'combat'; this.lastHitT = 0;
     if (from && this.team === 'enemy') { this.alertFrom = from; }
-    World.spark(this.headPos().map((v, i) => i === 1 ? v - (head ? 0 : 0.6) : v), 5, [0.5, 0.05, 0.05], 2.5, 0.06, 0.4, TILE.plain, -9);
+    const bp = this.headPos().map((v, i) => i === 1 ? v - (head ? 0 : 0.6) : v);
+    World.spark(bp, head ? 12 : 7, [0.55, 0.03, 0.03], 3, 0.07, 0.45, TILE.plain, -9);
+    World.fx.push({ p: bp, v: [0, 0.3, 0], life: 0.35, max: 0.35, size: head ? 0.5 : 0.35, col: [0.5, 0.02, 0.02], tile: TILE.plain, grav: 0, emit: 0.1, grow: 2.5, alpha: 0.7 });
+    if (this.hp > 0) { this.flinchT = 0.32; this.fireCd = Math.max(this.fireCd, 0.35); this.burst = 0; this.flinchDir = Math.random() < 0.5 ? -1 : 1; }
     if (this.hp <= 0) this.die(src, head);
   }
   die(src, head) {
     this.dead = true; this.moving = false; this.muzzle = 0;
+    this.fallDir = head || Math.random() < 0.6 ? 1 : -1; this.deathSpin = rand(-0.7, 0.7); this.deathSpeed = head ? 7 : rand(3.5, 5.5);
+    if (this.team === 'enemy') setTimeout(() => World.decals.push({ p: [this.pos[0] - Math.sin(this.yaw) * -0.9 * this.fallDir, this.pos[1] + 0.03, this.pos[2] - Math.cos(this.yaw) * -0.9 * this.fallDir], s: rand(0.5, 0.8), life: 90, blood: true }), 500);
     Audio.noise(0.3, 400, 1, 0.25, 'lowpass', this.pos);
     if (src === World.player) { World.player.kills++; Save.data.stats.kills++; if (head) { World.player.headshots++; Save.data.stats.headshots++; } Game.onKill(this, head); }
     if (this.onDeath) this.onDeath(this);
   }
   update(dt) {
     this.muzzle = Math.max(0, this.muzzle - dt * 12); this.talkT -= dt;
-    if (this.dead) { this.deathT += dt; this.fall = Math.min(PI / 2, this.fall + dt * 4.5); return; }
+    if (this.dead) { this.deathT += dt; this.fall = Math.min(PI / 2, this.fall + dt * (this.deathSpeed || 4.5)); return; }
+    if (this.flinchT > 0) this.flinchT -= dt;
     const pl = World.player; this.thinkT -= dt; this.fireCd -= dt; this.lastHitT = (this.lastHitT || 0) + dt;
     let mvx = 0, mvz = 0, wantYaw = null;
     if (this.team === 'npc') {
@@ -70,6 +76,7 @@ class Soldier {
     for (const o of World.actors) if (o !== this && !o.dead) { const dx = this.pos[0] - o.pos[0], dz = this.pos[2] - o.pos[2], d = Math.hypot(dx, dz); if (d < 0.7 && d > 0.001) { mvx += dx / d * 0.6; mvz += dz / d * 0.6; } }
     if (pl && this.team !== 'enemy') { const dx = this.pos[0] - pl.pos[0], dz = this.pos[2] - pl.pos[2], d = Math.hypot(dx, dz); if (d < 0.8 && d > 0.001) { mvx += dx / d; mvz += dz / d; } }
     const spd = (this.run ? 4.2 : 1.6) * this.speed * (this.crouch ? 0.5 : 1);
+    if (this.flinchT > 0) { mvx *= 0.1; mvz *= 0.1; }
     const ml = Math.hypot(mvx, mvz); if (ml > 1) { mvx /= ml; mvz /= ml; }
     this.vel[0] = mvx * spd; this.vel[2] = mvz * spd; this.vel[1] -= 18 * dt;
     const r = this.noclip ? (this.pos[0] += this.vel[0] * dt, this.pos[2] += this.vel[2] * dt, this.vel[1] = 0, { ground: true }) : World.moveBody(this.pos, this.vel, 0.28, 1.7, dt);
@@ -102,6 +109,11 @@ class Soldier {
     }
     if (Game.alertAll && this.team === 'enemy' && this.state !== 'combat') this.state = 'combat';
     const T = this.target;
+    if (T === pl && pl) { this.lastSeen = pl.pos.slice(); this.lastSeenT = World.time; }
+    if (this.team === 'enemy' && pl && !pl.dead && !Game.cutscene && !Game.noEnemyNades && this.lastSeen && World.time > (Game.nextNade || 0) && this.thinkT > 0.2) {
+      const d = dist2(this.lastSeen[0], this.lastSeen[2], this.pos[0], this.pos[2]), hidden = !T && World.time - this.lastSeenT < 8;
+      if (d > 7 && d < 26 && Math.random() < (hidden ? 0.08 : 0.012)) { this.throwNade(this.lastSeen); this.thinkT = 0.5; }
+    }
     if (!T || T.dead) {
       this.aimPose = lerp(this.aimPose, this.state === 'combat' ? 0.6 : 0.3, dt * 4);
       // in combat but no sight: advance toward Tony unless holding a position
@@ -123,6 +135,13 @@ class Soldier {
       this.burst--; this.fireCd = this.burst > 0 ? 0.11 : rand(0.7, 1.7);
       this.fireAt(T, tp, d);
     }
+  }
+  throwNade(at) {
+    const me = this.headPos(), tgt = [at[0] + rand(-1.5, 1.5), 0.1, at[2] + rand(-1.5, 1.5)];
+    const dx = tgt[0] - me[0], dz = tgt[2] - me[2], dy = tgt[1] - me[1], dd = Math.hypot(dx, dz), t = clamp(dd / 13, 0.9, 1.7);
+    World.grenades.push(new Grenade(me, [dx / t, (dy + 0.5 * 14 * t * t) / t, dz / t], this, 2.7));
+    Game.nextNade = World.time + rand(7, 13) / (0.6 + SET().difficulty * 0.25);
+    this.aimPose = 0; UI.callout(pick(['"Granate!"', '"Granate raus!"', '"Achtung, Granate!"']));
   }
   fireAt(T, tp, d) {
     const me = this.headPos(); me[1] -= 0.2;

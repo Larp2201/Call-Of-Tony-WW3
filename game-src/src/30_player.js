@@ -67,15 +67,14 @@ class Player {
       this.yaw -= mx * sens; this.pitch -= my * sens * (S.invert ? -1 : 1);
       this.pitch = clamp(this.pitch, -1.45, 1.45);
       // gentle aim assist on touch/pad while aiming
-      if (S.aimAssist && (I.touch || I.gp) && (this.ads > 0.5 || V.fire)) {
-        const e = this.eye(); let best = null, bd = 0.12;
-        for (const a of World.actors) {
-          if (a.dead || a.team !== 'enemy') continue; const c = a.center(); const want = M4.lookAt(e, c);
-          const d = Math.hypot(angDiff(this.yaw, want.yaw), want.pitch - this.pitch);
-          if (d < bd && World.canSee(e, c)) { bd = d; best = want; }
-        }
-        if (best) { this.yaw += angDiff(this.yaw, best.yaw) * dt * 4; this.pitch += (best.pitch - this.pitch) * dt * 4; }
-      }
+      // gentle aim assist on touch/pad: only while aiming down sights, sticks to one target, never jumps between them
+      if (S.aimAssist && (I.touch || I.gp) && this.ads > 0.6) {
+        const e = this.eye(); let tgt = this.assistT && !this.assistT.dead ? this.assistT : null;
+        if (tgt) { const w = M4.lookAt(e, tgt.center()); if (Math.hypot(angDiff(this.yaw, w.yaw), w.pitch - this.pitch) > 0.1) tgt = null; }
+        if (!tgt) { let bd = 0.07; for (const a of World.actors) { if (a.dead || a.team !== 'enemy') continue; const w = M4.lookAt(e, a.center()), d = Math.hypot(angDiff(this.yaw, w.yaw), w.pitch - this.pitch); if (d < bd && World.canSee(e, a.center())) { bd = d; tgt = a; } } }
+        this.assistT = tgt;
+        if (tgt) { const w = M4.lookAt(e, tgt.center()), k = clamp(dt * 1.6, 0, 0.05); this.yaw += clamp(angDiff(this.yaw, w.yaw), -0.02, 0.02) * k * 20; this.pitch += clamp(w.pitch - this.pitch, -0.015, 0.015) * k * 20; }
+      } else this.assistT = null;
     }
     // ---- weapon sway, strafe tilt, low-health sound ----
     { const dyaw = angDiff(this.lastYaw == null ? this.yaw : this.lastYaw, this.yaw), dp = this.pitch - (this.lastPitch == null ? this.pitch : this.lastPitch);

@@ -130,7 +130,7 @@ const World = {
     const pl = this.player;
     if (pl) {
       const d = dist3(p, pl.center());
-      this.shake = Math.max(this.shake, clamp(1.6 - d / (radius * 4), 0, 1.2) * big);
+      this.shake = Math.max(this.shake, clamp(1.2 - d / (radius * 3), 0, 1) * big);
       if (d < radius && this.canSee([p[0], p[1] + 0.5, p[2]], pl.eye())) pl.damage(dmg * (1 - d / radius) ** 1.3, p);
       if (d < radius * 2.5) { const lv = 1 - d / (radius * 2.5); if (lv > 0.45 && lv > pl.deafen + 0.2) Audio.tinnitus(lv); pl.deafen = Math.max(pl.deafen, lv); }
     }

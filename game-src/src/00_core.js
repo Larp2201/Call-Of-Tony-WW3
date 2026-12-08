@@ -165,12 +165,14 @@ const Input = {
     addEventListener('mouseup', e => { if (e.button === 0) this.mouse.left = false; if (e.button === 2) this.mouse.right = false; });
     addEventListener('mousemove', e => {
       UI.mx = e.clientX; UI.my = e.clientY;
+      // browsers sometimes report one giant jump when the mouse is captured or released: ignore it
+      if (Math.abs(e.movementX) > 220 || Math.abs(e.movementY) > 220 || performance.now() - (this.lockAt || 0) < 120) return;
       if (this.locked || (e.buttons && !this.touch && typeof Game !== 'undefined' && Game.state === 'play')) { this.mouse.dx += e.movementX; this.mouse.dy += e.movementY; }
     });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('wheel', e => { if (Game.state === 'play') this.pressed.Wheel = true; UI.wheel(e.deltaY); }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
-      const was = this.locked; this.locked = document.pointerLockElement === cv;
+      const was = this.locked; this.locked = document.pointerLockElement === cv; this.lockAt = performance.now();
       if (was && !this.locked && Game.state === 'play' && !this.touch) Game.pause();
     });
     Touch.init(cv);

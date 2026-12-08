@@ -265,6 +265,7 @@ Levels.m3 = {
       for (const a of World.actors) if (a.team === 'enemy') { a.dead = true; a.pos = [0, -60, 0]; }
       const posts = [[169.4, 22.5], [169.4, 25.5], [169.4, 34], [169.4, 37.5], [165.4, 29], [165.4, 31.2], [169, 20.2], [169, 39.6]];
       [marek, bartek, szymon, ola, ...free].forEach((s, i) => { s.follow = null; const p = posts[i % posts.length]; s.goal = [p[0] + (i >= posts.length ? 1.2 : 0), 0, p[1]]; s.onArrive = q => { q.holdPos = true; q.crouch = true; q.yaw = PI / 2; }; });
+      for (const s of [marek, bartek, szymon, ola]) s.acc = 0.45; for (const f of free) f.acc = 0.25; halina.acc = 0.4;
       halina.follow = null; halina.goal = [172, 0, 30.5]; halina.onArrive = q => { q.holdPos = true; q.yaw = PI / 2; };
       await say('Matka', 'Here. We hold here. Nobody gets onto this bridge but the people.', null, COL.halina);
       Game.objective('Hold the bridge while the people cross');
@@ -273,11 +274,15 @@ Levels.m3 = {
       let flow = true;
       (async () => { while (live() && flow) { await wait(rand(0.8, 1.6)); const c = new Soldier({ team: 'npc', x: 154 + rand(-3, 3), z: -10, look: LOOKS.civilian(), armed: false }); c.noclip = true; c.run = true; c.speed = rand(0.7, 0.95); const route = [[166, 0, 26 + rand(0, 6)], [190, 0, 27 + rand(0, 6)], [258, 0, 26 + rand(0, 8)]]; const nx = () => { if (!route.length) { const i = World.actors.indexOf(c); if (i >= 0) World.actors.splice(i, 1); return; } c.goal = route.shift(); c.onArrive = nx; }; nx(); World.actors.push(c); civs.push(c); } })();
       const foes = []; let t = 100, trickle = 0, mortar = 0, truckIn = false;
+      // the opening rush
+      for (let i = 0; i < 10; i++) setTimeout(() => { if (live()) { const [x, z, gx, gz] = [[rand(126, 132), rand(-4, 4), rand(138, 156), rand(-4, 6)], [rand(132, 136), rand(16, 22), rand(140, 150), rand(18, 28)]][i % 2]; foes.push(enemy(x, z, gx, gz)); } }, 1500 + i * 300);
       const spots = () => pick([[rand(126, 132), rand(-4, 4), rand(138, 156), rand(-4, 6)], [rand(140, 160), rand(56, 58), rand(142, 160), rand(36, 46)], [rand(132, 136), rand(16, 22), rand(140, 150), rand(18, 28)]]);
       while (t > 0 && live()) {
         await wait(0.25); t -= 0.25; trickle -= 0.25; mortar -= 0.25;
         Game.objExtra = `People crossing: ${Math.ceil(t)}s   Enemies: ${aliveIn(foes)}`;
-        if (trickle <= 0 && aliveIn(foes) < 10) { trickle = rand(1.1, 2.2); const [x, z, gx, gz] = spots(); foes.push(enemy(x, z, gx, gz)); }
+        const early = t > 50, cap = early ? 16 : 11;
+        if (trickle <= 0 && aliveIn(foes) < cap) { trickle = early ? rand(0.55, 1.1) : rand(1.1, 2.2); const [x, z, gx, gz] = spots(); foes.push(enemy(x, z, gx, gz)); }
+        if (t === 92 || t === 76) { say('Ola', t === 92 ? 'Here they come! A lot of them!' : 'Another group, from the street!', 2, COL.ola); for (let i = 0; i < 6; i++) setTimeout(() => { if (live()) { const [x, z, gx, gz] = spots(); foes.push(enemy(x, z, gx, gz)); } }, i * 350); }
         if (mortar <= 0 && t < 80) { mortar = rand(4, 7); const p = [rand(140, 165), 0.3, rand(-4, 50)]; Audio.tone(1100, 0.8, 0.14, 'sine', -800); setTimeout(() => live() && World.explode(p, 6, 40, null, 1.1), 800); }
         if (!truckIn && t < 65) { truckIn = true; say('Ola', 'Truck coming round the cathedral!', 2.2, COL.ola); for (let i = 0; i < 6; i++) setTimeout(() => live() && foes.push(enemy(134 + rand(0, 3), -2 + rand(-2, 2), rand(140, 158), rand(-6, 10))), i * 600); }
         if (t === 85) say('Matka', 'Keep them back! There are children on this bridge!', 2.6, COL.halina);

@@ -8,6 +8,7 @@ const World = {
     this.env = Object.assign({ sun: [0.4, -0.8, 0.3], sunCol: [0.5, 0.5, 0.45], amb: [0.35, 0.35, 0.35], fog: [0.2, 0.22, 0.25], fogD: 0.02, sky: [0.2, 0.22, 0.25] }, env);
     const s = this.env.sun, l = Math.hypot(...s); this.env.sun = s.map(v => v / l);
     this.time = 0; this.shake = 0; this.flash = [1, 1, 1, 0];
+    this.rain = []; if (this.env.rain) for (let i = 0; i < 260; i++) this.rain.push([rand(-18, 18), rand(0, 16), rand(-18, 18)]);
   },
   // a solid textured box (collides, blocks bullets)
   box(x0, y0, z0, x1, y1, z1, tile, opt = {}) {
@@ -160,6 +161,7 @@ const World = {
     for (const l of this.lights) if (l.max) { l.life -= dt; l.r *= 1 - dt * 3; }
     this.lights = this.lights.filter(l => !l.max || l.life > 0);
     for (const t of this.tracers) t.life -= dt; this.tracers = this.tracers.filter(t => t.life > 0);
+    if (this.rain.length) for (const r of this.rain) { r[1] -= 19 * dt; if (r[1] < -1) { r[0] = rand(-18, 18); r[1] = rand(10, 16); r[2] = rand(-18, 18); } }
     for (const d of this.decals) d.life -= dt; this.decals = this.decals.filter(d => d.life > 0);
     if (this.decals.length > 140) this.decals.splice(0, this.decals.length - 140);
     this.shake = Math.max(0, this.shake - dt * 1.8);
@@ -203,6 +205,8 @@ const World = {
       const a = clamp(f.life / f.max, 0, 1) * (f.alpha || 1);
       GL.billboard(f.p, f.size, f.tile, f.col, f.emit, f.tile === TILE.glow ? a : a * 0.8);
     }
+    // rain streaks around the camera
+    if (this.rain.length) { const c = GL.cam; for (const r of this.rain) GL.box(M4.chain(M4.T(c.x + r[0], c.y - 6 + r[1], c.z + r[2]), M4.RZ(0.08), M4.S(0.012, 0.55, 0.012)), TILE.plain, [0.75, 0.8, 0.9], [1, 1], 0.5, 0.35); }
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
 };

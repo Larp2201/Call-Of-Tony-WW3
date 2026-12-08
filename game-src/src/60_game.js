@@ -101,6 +101,7 @@ const Game = {
     Promise.resolve().then(() => L.script(cp, g)).catch(e => console.error(e));
   },
   restartCheckpoint() { this.load(this.levelId, this.cp); },
+  slowmo(sec) { this.slowUntil = performance.now() + sec * 1000; this.slowWas = true; Audio.setMuffle(900); Audio.tone(500, 0.6, 0.25, 'sine', -380); },
   testKillAll() { for (const a of World.actors) if (a.team === 'enemy' && !a.dead) a.damage(9999, World.player, false); },
   testTeleport() { const m = this.marker && (this.marker.p || this.marker); if (!m || !World.player) return; World.player.pos = [m[0] + 1.2, Math.max(0, m[1] - 1), m[2] + 1.2]; World.player.vel = [0, 0, 0]; },
   onPlayerDeath() {
@@ -128,7 +129,8 @@ const Game = {
   update(dt) {
     Input.pollGamepad(); Touch.feed();
     if (dt > 0) this.fps = lerp(this.fps, 1 / Math.max(0.001, dt / (this.timeScale || 1)), 0.05);
-    this.god = this.testActive && this.test.god; this.timeScale = this.testActive ? this.test.speed : 1;
+    this.god = this.testActive && this.test.god; this.timeScale = (this.testActive ? this.test.speed : 1) * (performance.now() < (this.slowUntil || 0) ? 0.3 : 1);
+    if (this.slowWas && performance.now() >= (this.slowUntil || 0)) { this.slowWas = false; Audio.setMuffle(20000); Audio.tone(200, 0.4, 0.2, 'sine', 300); }
     // fades
     if (this.black !== this.blackTarget) { const sp = (this.fadeSpeed || 1.5) * dt; this.black += clamp(this.blackTarget - this.black, -sp, sp); }
     if (this.state === 'title') { this.titleT += dt; World.update(dt * 0.5); UI.menuInput(); }
@@ -229,4 +231,4 @@ const wait = s => Game.wait(s);
 const until = f => Game.until(f);
 const say = (w, t, d, c) => Game.say(w, t, d, c);
 const near = (p, r) => World.player && dist2(World.player.pos[0], World.player.pos[2], p[0], p[2]) < r;
-const COL = { tony: '#9fd0ff', marek: '#f2d27a', kuba: '#ffb070', ola: '#c8e6a0', damian: '#d0b0ff', kapitan: '#ff8a7a', radio: '#a0e0e0', tv: '#e0e0e0', enemy: '#ff6a50' };
+const COL = { tony: '#9fd0ff', marek: '#f2d27a', kuba: '#ffb070', ola: '#c8e6a0', damian: '#d0b0ff', kapitan: '#ff8a7a', radio: '#a0e0e0', tv: '#e0e0e0', enemy: '#ff6a50', halina: '#ff9a6a', rebel: '#e8a8a8' };

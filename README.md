@@ -2,7 +2,7 @@
 
 A gritty PS2-style first-person shooter for PC, Android and iPhone. You play Sergeant Anthony "Tony" Was of the Polish Army, in the days when Franz Müller's German People's Front invades Poland.
 
-## What's in it (v0.4)
+## What's in it (v0.6)
 
 - **Start menu** with Continue, New Game (Recruit / Regular / Hardened / Veteran), Mission Select, Trophies and Settings.
 - **Intro:** the interrogation, then the Act I title card.
@@ -15,9 +15,10 @@ A gritty PS2-style first-person shooter for PC, Android and iPhone. You play Ser
   - Hidden secrets 👀
 - **Mission 1: Border Watch** (about 7 to 8 minutes). A night patrol past the abandoned Kamiński farm to the Kołbaskowo checkpoint, the watchtower and binoculars, the invasion, holding the sandbag line against three waves while Szymon radios Szczecin, the tank, fighting back through the overrun checkpoint, the retreat under artillery, and the escape in the truck. It has checkpoints, and a stats screen at the end.
 - **Mission 2: Harbour of Fire** (dawn at the Port of Szczecin). Clear paratroopers out of the container yard, man the UKM machine gun while the last ferry to Ystad loads (watch the barrel heat), shoot down an attack helicopter with an RPG-7, clear warehouse 3, get the hidden civilians onto the ferry, and run from the exploding fuel depot.
-- **Trophies**, including hidden ones, and **gold controllers** (3 of 10 in this version).
+- **Mission 3: The City Falls** (rainy evening in Szczecin's old town). Hold the old town square, fight down Wielka Street against troops on the balconies, dodge a tank through a café with a slow-motion breach, take the back alley to St. Jacob's, hear Warsaw abandon the city, meet Matka and the Free, hold the Long Bridge while thousands cross, then Marek's last stand and the truck out. **End of Act I.**
+- **Trophies**, including hidden ones, and **gold controllers** (4 of 10 in this version).
 
-Coming next: Mission 3 (The City Falls).
+Coming next: Act II, where you choose a side.
 
 ## Combat feel
 

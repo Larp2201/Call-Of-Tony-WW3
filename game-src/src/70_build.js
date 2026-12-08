@@ -47,7 +47,39 @@ const B = {
     for (const zz of [-2.8, 0.6, 2.4]) for (const xx of [-1.15, 1.15]) World.deco(x + xx - 0.2, 0, z + zz * f - 0.5, x + xx + 0.2, 1.0, z + zz * f + 0.5, TILE.tyre);
   },
   // a truck that can drive away: drawn every frame, with its own collision boxes
-  movingTruck(x, z, flip = false, cover = true) {
+  // an old-town house: solid block, windows and a door on the street side, cornice, pitched roof
+  townhouse(x0, z0, x1, z1, h, side, col, opt = {}) {
+    const W = World; W.box(x0, 0, z0, x1, h, z1, opt.brick ? TILE.brick : TILE.facade, { col, scale: 3 });
+    const along = side === 'n' || side === 's', a0 = along ? x0 : z0, a1 = along ? x1 : z1, face = { n: z0, s: z1, w: x0, e: x1 }[side], out = side === 'n' || side === 'w' ? -1 : 1;
+    const deco = (p0, y0, p1, y1, tile, depth = 0.04, c = [1, 1, 1], o = {}) => { const f0 = face + out * 0.001, f1 = face + out * depth; if (along) W.deco(p0, y0, Math.min(f0, f1), p1, y1, Math.max(f0, f1), tile, Object.assign({ unit: true, col: c }, o)); else W.deco(Math.min(f0, f1), y0, p0, Math.max(f0, f1), y1, p1, tile, Object.assign({ unit: true, col: c }, o)); };
+    const n = Math.max(1, Math.floor((a1 - a0) / 2.6)), step = (a1 - a0) / n;
+    for (let fl = 0; fl < Math.floor(h / 3.2); fl++) for (let i = 0; i < n; i++) {
+      const c = a0 + step * (i + 0.5);
+      if (fl === 0 && i === Math.floor(n / 2)) { deco(c - 0.7, 0, c + 0.7, 2.4, TILE.wood, 0.05, [0.7, 0.6, 0.5]); continue; }
+      if (fl === 0 && opt.shop) { deco(c - 1.0, 0.5, c + 1.0, 2.6, TILE.window, 0.04); continue; }
+      deco(c - 0.55, fl * 3.2 + 1.0, c + 0.55, fl * 3.2 + 2.5, TILE.window, 0.04); deco(c - 0.7, fl * 3.2 + 0.9, c + 0.7, fl * 3.2 + 1.0, TILE.plaster, 0.12, [0.9, 0.88, 0.82]);
+    }
+    if (opt.sign) deco(a0 + (a1 - a0) * 0.2, 2.7, a0 + (a1 - a0) * 0.2 + 2.6, 3.2, opt.sign, 0.15);
+    deco(a0, h - 0.4, a1, h - 0.15, TILE.plaster, 0.25, [0.85, 0.82, 0.76]); // cornice
+    const r = 2.2, Q = (a, b, c, d, col) => { World.mb.slope(a, b, c, d, TILE.roof, col, 3, 2); World.mb.slope(d, c, b, a, TILE.roof, col, 3, 2); }; // pitched roof, both sides drawn
+    const G = (a, b, c, n) => { const t = opt.brick ? TILE.brick : TILE.facade; World.mb.tri(a, b, c, n, [0, 1], [1, 1], [0.5, 0], t, col); World.mb.tri(c, b, a, n.map(v => -v), [0.5, 0], [1, 1], [0, 1], t, col); };
+    if (along) { const zm = (z0 + z1) / 2; G([x0, h, z1], [x0, h, z0], [x0, h + r, zm], [-1, 0, 0]); G([x1, h, z0], [x1, h, z1], [x1, h + r, zm], [1, 0, 0]); }
+    else { const xm = (x0 + x1) / 2; G([x0, h, z0], [x1, h, z0], [xm, h + r, z0], [0, 0, -1]); G([x1, h, z1], [x0, h, z1], [xm, h + r, z1], [0, 0, 1]); }
+    if (along) { const zm = (z0 + z1) / 2; Q([x0, h, z0], [x1, h, z0], [x1, h + r, zm], [x0, h + r, zm], [0.75, 0.42, 0.35]); Q([x0, h, z1], [x1, h, z1], [x1, h + r, zm], [x0, h + r, zm], [0.68, 0.38, 0.32]); }
+    else { const xm = (x0 + x1) / 2; Q([x0, h, z0], [x0, h, z1], [xm, h + r, z1], [xm, h + r, z0], [0.75, 0.42, 0.35]); Q([x1, h, z0], [x1, h, z1], [xm, h + r, z1], [xm, h + r, z0], [0.68, 0.38, 0.32]); }
+  },
+  // a balcony on a facade; returns the spot an enemy can stand on
+  balcony(x, z, y, side) {
+    const out = side === 'n' || side === 'w' ? -1 : 1, along = side === 'n' || side === 's';
+    if (along) { World.box(x - 1.1, y - 0.15, Math.min(z, z + out * 1.1), x + 1.1, y, Math.max(z, z + out * 1.1), TILE.concrete); World.box(x - 1.1, y, z + out * 1.05 - 0.03, x + 1.1, y + 1.0, z + out * 1.05 + 0.03, TILE.fence, { see: true }); return [x, y, z + out * 0.55]; }
+    World.box(Math.min(x, x + out * 1.1), y - 0.15, z - 1.1, Math.max(x, x + out * 1.1), y, z + 1.1, TILE.concrete); World.box(x + out * 1.05 - 0.03, y, z - 1.1, x + out * 1.05 + 0.03, y + 1.0, z + 1.1, TILE.fence, { see: true }); return [x + out * 0.55, y, z];
+  },
+  // a burning fire: flickering light, flames and smoke
+  fire(x, y, z, size = 1) {
+    const L = World.addLight([x, y + 1, z], [2.2 * size, 1.1 * size, 0.35 * size], 12 * size); L.max = 0;
+    World.dyn.push({ t: rand(0, 5), update(dt) { this.t += dt; L.r = (11 + Math.sin(this.t * 13) * 1.5 + Math.sin(this.t * 7.3)) * size; if (Math.random() < dt * 14 * size) World.fx.push({ p: [x + rand(-0.6, 0.6) * size, y + 0.2, z + rand(-0.6, 0.6) * size], v: [rand(-0.3, 0.3), rand(1.5, 3), rand(-0.3, 0.3)], life: rand(0.4, 0.8), max: 0.8, size: rand(0.5, 0.9) * size, col: [1, rand(0.4, 0.65), 0.15], tile: TILE.glow, grav: 0.5, emit: 1, grow: -0.6 }); if (Math.random() < dt * 2.5 * size) World.smoke([x, y + 1.5 * size, z], 1, 1.4 * size, 4); } });
+  },
+  movingTruck(x, z, flip = false, cover = true, alongX = false) {
     const f = flip ? -1 : 1, parts = [];
     const add = (x0, y0, za, x1, y1, zb, tile, opt = {}) => parts.push({ x0, y0, z0: Math.min(za, zb), x1, y1, z1: Math.max(za, zb), tile, col: opt.col || [1, 1, 1], uv: opt.uv || [Math.max(1, (x1 - x0) / 2.4), Math.max(1, (y1 - y0) / 2.4)], emit: opt.emit || 0, solid: opt.solid !== false });
     add(-1.2, 0.6, -3.6 * f, 1.2, 2.5, -1.6 * f, TILE.stencil);
@@ -62,6 +94,7 @@ const B = {
     const T = { x, z, parts, solids: [], draw() { const gl = GL.gl; for (const p of this.parts) { if (p.tile === TILE.canvas) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE); GL.box(M4.chain(M4.T(this.x + (p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2, this.z + (p.z0 + p.z1) / 2), M4.S(p.x1 - p.x0, p.y1 - p.y0, p.z1 - p.z0)), p.tile, p.col, p.uv, p.emit); } gl.enable(gl.CULL_FACE); },
       sync() { let i = 0; for (const p of this.parts) if (p.solid) { const s = this.solids[i++]; s.min = [this.x + p.x0, p.y0, this.z + p.z0]; s.max = [this.x + p.x1, p.y1, this.z + p.z1]; } },
       move(dx, dz) { this.x += dx; this.z += dz; this.sync(); } };
+    if (alongX) for (const p of parts) { [p.x0, p.z0] = [p.z0, p.x0]; [p.x1, p.z1] = [p.z1, p.x1]; p.uv = [p.uv[0], p.uv[1]]; }
     for (const p of parts) if (p.solid) { const sd = { min: [0, 0, 0], max: [0, 0, 0] }; T.solids.push(sd); World.solids.push(sd); }
     T.sync(); World.dyn.push(T); return T;
   },

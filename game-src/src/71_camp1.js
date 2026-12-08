@@ -111,7 +111,7 @@ Levels.camp1Backdrop = () => {
   addCampPeople(true);
 };
 
-function addCampPeople(backdrop) {
+function addCampPeople(backdrop, mission = 0) {
   const A = (o) => { const s = new Soldier(Object.assign({ team: 'npc' }, o)); World.actors.push(s); return s; };
   const p = {};
   p.marek = A({ x: 26.5, z: -34, yaw: 0, look: LOOKS.marek(), armed: false, name: 'Marek', idle: (s, dt) => { s.aimPose = 0.6 + Math.sin(World.time * 3) * 0.1; } });
@@ -125,6 +125,7 @@ function addCampPeople(backdrop) {
   A({ x: -30, z: 30, look: LOOKS.soldier(), wander: [-30, 28, 6], armed: false });
   A({ x: 21, z: -29, yaw: PI / 2, look: LOOKS.soldier(), armed: false, crouch: true });
   if (backdrop) p.kapitan.pos = [-2, 0, -12];
+  if (mission >= 3) { p.marek.pos = [0, -80, 0]; p.marek.dead = true; }
   return p;
 }
 
@@ -135,7 +136,7 @@ Levels.camp1 = {
   spawn(cp) { return cp === 0 ? [-38.3, 0, -34.6, -2.85] : [-29.3, 0, -18.5, PI]; },
   loadout(pl) { const w = Save.data.progress.loadout || 'beryl'; if (w !== 'beryl') pl.setLoadout(w); pl.armed = true; },
   async script(cp, g) {
-    const P = addCampPeople(false), pl = World.player, prog = Game.testActive && Game.test.campMission != null ? Object.assign({}, Save.data.progress, { mission: Game.test.campMission }) : Save.data.progress;
+    const P = addCampPeople(false, Game.testActive && Game.test.campMission != null ? Game.test.campMission : Save.data.progress.mission), pl = World.player, prog = Game.testActive && Game.test.campMission != null ? Object.assign({}, Save.data.progress, { mission: Game.test.campMission }) : Save.data.progress;
     const afterM1 = prog.mission >= 1;
     // ---- intro: waking up in Tony's bunk ----
     if (cp === 0) {
@@ -152,7 +153,7 @@ Levels.camp1 = {
     } else await Game.fade(0, 1.2);
     // ---- objective ----
     if (!afterM1) Game.objective('Report to Kapitan Zieliński in the command tent', [0, 0, -27]);
-    else if (prog.mission === 1) Game.objective('Report to the Kapitan for your next mission', [0, 0, -27]);
+    else if (prog.mission === 1 || prog.mission === 2) Game.objective('Report to the Kapitan for your next mission', [0, 0, -27]);
     else Game.objective('Talk to Kapitan Zieliński', [0, 0, -27]);
     // ---- secrets: the MASA patch and the Saturn photo ----
     if (!Save.data.trophies.patch) {
@@ -241,10 +242,20 @@ Levels.camp1 = {
     let talking = false;
     Game.addInteract({ pos: () => P.kapitan.headPos(), r: 4.6, wide: true, label: afterM1 ? 'Talk to the Kapitan' : 'Report to the Kapitan', use: async () => {
       if (talking) return; talking = true;
-      if (prog.mission >= 2) {
-        await say('Kapitan', 'The harbour is gone, Was. The old town is next.', null, COL.kapitan);
-        await say('', 'Mission 3 — The City Falls — is coming in the next update.', 4, '#f2c94c');
+      if (prog.mission >= 3) {
+        await say('Kapitan', 'We lost Szczecin, Was. We lost Kowalczyk. I will not forget either.', null, COL.kapitan);
+        await say('', 'Act II — choose your side — is coming in the next update.', 4, '#f2c94c');
         talking = false; return;
+      }
+      if (prog.mission >= 2) {
+        Game.marker = null; pl.locked = true;
+        await say('Kapitan', 'The harbour is gone. Müller is in the west of the old town.', null, COL.kapitan);
+        await say('Kapitan', 'I need Gryf in the old town square. Hold it as long as you can. Buy the city time.', null, COL.kapitan);
+        await say('Tony', 'How much time?', null, COL.tony);
+        await say('Kapitan', 'All of it, Sergeant. All of it.', null, COL.kapitan);
+        await Game.fade(1, 1);
+        Game.load('m3');
+        return;
       }
       if (afterM1) {
         Game.marker = null; pl.locked = true;

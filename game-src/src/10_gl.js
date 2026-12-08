@@ -8,7 +8,8 @@ const TILE = {
   sandbag: 24, tv: 25, flag: 26, greycamo: 27, target: 28, black: 29, helmet: 30, sign: 31,
   floor: 32, plaster: 33, tile: 34, mattress: 35, poster: 36, faceMarek: 37, faceKuba: 38, faceOla: 39,
   faceDamian: 40, faceKapitan: 41, faceEnemy: 42, gasmask: 43, fence: 44, rust: 45, roof: 46, mud: 47,
-  stencil: 48, tyre: 49, glow: 50, sky: 51, paper: 52, bunk: 53, controller: 54
+  stencil: 48, tyre: 49, glow: 50, sky: 51, paper: 52, bunk: 53, controller: 54,
+  faceHalina: 55, faceRebel: 56, cobble: 57, clock: 58, facade: 59, cafeSign: 60, tram: 61, faceRebel2: 62, rubble: 63
 };
 const ATLAS_N = 8, ATLAS_T = 64; // 8x8 tiles of 64px
 
@@ -284,6 +285,22 @@ const GL = {
     fill(53, '#3d4a3a'); speck(53, ['#334030', '#475444'], 300, 2);
     // 54 gold controller
     fill(54, '#e0b830'); { const [x, y] = at(54); g.fillStyle = '#fff3a0'; g.fillRect(x, y, T, 6); g.fillStyle = '#8a6a10'; g.beginPath(); g.arc(x + 20, y + 32, 6, 0, TAU); g.arc(x + 44, y + 32, 6, 0, TAU); g.fill(); }
+    // 55-56, 62 Matka and the Free
+    face(55, '#d8ae94', '#9a9a96', '#4a5a6a', { brow: '#77746e' });
+    face(56, '#dcb090', '#5a3a22', '#3a2a1a', { scar: true });
+    face(62, '#e2c0a8', '#b0702a', '#3a5a3a', { longHair: true });
+    // 57 cobblestones
+    fill(57, '#55524c'); { const [x, y] = at(57); for (let r = 0; r < 8; r++) for (let k = 0; k < 8; k++) { const sh = 70 + Math.floor(R() * 40); g.fillStyle = `rgb(${sh},${sh - 3},${sh - 8})`; g.fillRect(x + k * 8 + (r % 2) * 4 + 1, y + r * 8 + 1, 6, 6); } } speck(57, ['rgba(0,0,0,0.15)'], 200, 1);
+    // 58 clock face
+    fill(58, '#e8e0c8'); { const [x, y] = at(58); g.strokeStyle = '#2a2a2a'; g.lineWidth = 3; g.beginPath(); g.arc(x + 32, y + 32, 28, 0, TAU); g.stroke(); for (let i = 0; i < 12; i++) { const a2 = i / 12 * TAU; g.fillStyle = '#2a2a2a'; g.fillRect(x + 32 + Math.sin(a2) * 23 - 1.5, y + 32 - Math.cos(a2) * 23 - 1.5, 3, 3); } g.lineWidth = 3; g.beginPath(); g.moveTo(x + 32, y + 32); g.lineTo(x + 32, y + 12); g.moveTo(x + 32, y + 32); g.lineTo(x + 46, y + 38); g.stroke(); }
+    // 59 plain facade plaster (tinted per house)
+    fill(59, '#c8c0ae'); speck(59, ['#bcb4a2', '#d2cab8', '#b0a896'], 900, 2); blobs(59, ['rgba(60,50,40,0.12)'], 5, 8, 22);
+    // 60 cafe sign
+    fill(60, '#2a3a2a'); { const [x, y] = at(60); g.fillStyle = '#e8d8a0'; g.font = 'bold 11px serif'; g.fillText('KAWIARNIA', x + 2, y + 36); g.strokeStyle = '#e8d8a0'; g.strokeRect(x + 1.5, y + 22.5, 61, 20); }
+    // 61 tram livery
+    fill(61, '#e8dcc0'); { const [x, y] = at(61); g.fillStyle = '#b8202a'; g.fillRect(x, y + 36, T, 28); g.fillStyle = '#2a3036'; for (let i = 0; i < 4; i++) g.fillRect(x + 3 + i * 16, y + 8, 12, 22); }
+    // 63 rubble
+    fill(63, '#6a6258'); blobs(63, ['#5a524a', '#7a7268', '#4a443c', '#8a6a5a'], 40, 4, 12); speck(63, ['#3a3630'], 300, 2);
     const gl = this.gl, tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
     if (this.lod) {

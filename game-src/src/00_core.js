@@ -129,6 +129,10 @@ const Audio = {
     const lfo = c.createOscillator(); lfo.frequency.value = 0.13; const lg = c.createGain(); lg.gain.value = 160; lfo.connect(lg); lg.connect(f.frequency); lfo.start();
     s.connect(f); f.connect(g); g.connect(this.amb); s.start();
     this.ambNodes.push(s, lfo);
+    if (kind === 'rain') {
+      const r = c.createBufferSource(); r.buffer = this.noiseBuf; r.loop = true; const rf = c.createBiquadFilter(); rf.type = 'highpass'; rf.frequency.value = 1800;
+      const rg = c.createGain(); rg.gain.value = 0.35; r.connect(rf); rf.connect(rg); rg.connect(this.amb); r.start(); this.ambNodes.push(r);
+    }
     if (kind === 'night') {
       const o = c.createOscillator(); o.frequency.value = 4400; const cg = c.createGain(); cg.gain.value = 0;
       const tr = c.createOscillator(); tr.type = 'square'; tr.frequency.value = 22; const tg = c.createGain(); tg.gain.value = 0.012;

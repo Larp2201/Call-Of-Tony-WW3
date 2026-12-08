@@ -28,15 +28,16 @@ const Menus = {
       { label: 'Act I — Szczecin Army Base (camp)', act: () => this.startCamp(false) },
       { label: '1. Border Watch', act: () => { UI.menu = null; Game.testActive = false; Game.load('m1'); } },
       { label: '2. Harbour of Fire', act: () => { UI.menu = null; Game.testActive = false; Game.load('m2'); } },
-      { label: '3. The City Falls  (next update)', disabled: true }
+      { label: '3. The City Falls', act: () => { UI.menu = null; Game.testActive = false; Game.load('m3'); } }
     ] };
   },
   continueGame() { Game.testActive = false; this.startCamp(false); },
   // ---------- test mode: any mission, any checkpoint, with cheats ----------
   TEST_LIST: [
-    { level: 'camp1', name: 'Act I camp', cps: [[0, 'Wake up in the bunk (intro)'], [1, 'Camp, before Mission 1', 0], [1, 'Camp, after Mission 1', 1], [1, 'Camp, after Mission 2', 2]] },
+    { level: 'camp1', name: 'Act I camp', cps: [[0, 'Wake up in the bunk (intro)'], [1, 'Camp, before Mission 1', 0], [1, 'Camp, after Mission 1', 1], [1, 'Camp, after Mission 2', 2], [1, 'Camp, after Act I', 3]] },
     { level: 'm1', name: 'Mission 1: Border Watch', cps: [[0, 'Start: the patrol and the farm'], [1, 'The watchtower'], [2, 'Hold the checkpoint (waves + radio)'], [3, 'The retreat to the truck']] },
-    { level: 'm2', name: 'Mission 2: Harbour of Fire', cps: [[0, 'Start: the container yard'], [1, 'The machine gun'], [2, 'The helicopter'], [3, 'Warehouse 3 and the fuel depot']] }
+    { level: 'm2', name: 'Mission 2: Harbour of Fire', cps: [[0, 'Start: the container yard'], [1, 'The machine gun'], [2, 'The helicopter'], [3, 'Warehouse 3 and the fuel depot']] },
+    { level: 'm3', name: 'Mission 3: The City Falls', cps: [[0, 'Start: hold the old town square'], [1, 'Wielka Street, the tank and the caf\u00e9'], [2, 'St. Jacob\u2019s and the Free'], [3, 'Hold the Long Bridge'], [4, 'Marek\u2019s last stand']] }
   ],
   testMenu() {
     const T = Game.test, tog = k => () => { T[k] = !T[k]; };
